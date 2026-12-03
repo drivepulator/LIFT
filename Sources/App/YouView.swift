@@ -8,9 +8,10 @@ struct YouView: View {
     @State private var showStrap = false
     @State private var viewing: WorkoutSession?
     @State private var confirmReset = false
+    @State private var path: [String] = Demo.at("method") ? ["method"] : []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if let p = store.profile {
                     Section {
@@ -96,17 +97,19 @@ struct YouView: View {
                         for i in idx { store.delete(list[i]) }
                     }
                 } header: {
-                    Text("History")
+                    Text("History").id("history")
                 }
 
                 Section {
-                    NavigationLink("How LIFT works") { MethodView() }
+                    NavigationLink("How LIFT works", value: "method")
                     Button("Reset all data", role: .destructive) { confirmReset = true }
                 } footer: {
                     Text("Everything stays on this iPhone. No account, no server. Part of the FIGHT family.")
                 }
             }
+            .demoScroll()
             .navigationTitle("You")
+            .navigationDestination(for: String.self) { _ in MethodView() }
             .fullScreenCover(isPresented: $editing) {
                 OnboardingView(editing: store.profile) { editing = false }
             }

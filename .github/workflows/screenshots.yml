@@ -1,0 +1,106 @@
+name: Simulator screenshots
+
+on:
+  push:
+    branches: [ screenshots ]
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Boot iPhone simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          phones=[x for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
+          pick=next((x for x in phones if x['name']=='iPhone 16 Pro'), None) or next((x for x in phones if 'Pro' in x['name'] and 'Max' not in x['name']), phones[0])
+          print(pick['udid'])")
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl list devices | grep $UDID
+          xcrun simctl boot $UDID
+          xcrun simctl bootstatus $UDID -b
+          xcrun simctl ui $UDID appearance dark
+          xcrun simctl status_bar $UDID override --time "9:41" --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiBars 3
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild build -project LIFT.xcodeproj -scheme LIFT -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath build-sim \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log || (grep -B2 -A6 "error:" build.log | head -200; exit 1)
+
+      - name: Install and take screenshots
+        run: |
+          set -x
+          APP=build-sim/Build/Products/Debug-iphonesimulator/LIFT.app
+          xcrun simctl install $UDID "$APP"
+          mkdir -p shots
+          n=10
+          shoot() {
+            name=$(echo "$1" | tr ':' '-')
+            xcrun simctl terminate $UDID com.shon.lift >/dev/null 2>&1 || true
+            sleep 1
+            xcrun simctl launch $UDID com.shon.lift -screen "$1"
+            sleep ${2:-6}
+            xcrun simctl io $UDID screenshot "shots/${n}-${name}.png"
+            n=$((n+1))
+          }
+          for i in 0 1 2 3 4 5 6 7 8; do shoot "onboarding:$i" 4; done
+          shoot today
+          shoot today:week
+          shoot check
+          shoot strap
+          shoot picker
+          shoot logger
+          shoot logger:rest
+          shoot logger:effort
+          shoot logger:list
+          shoot logger:finish
+          shoot review
+          shoot progress
+          shoot progress:body
+          shoot progress:lifts
+          shoot progress:volume
+          shoot progress:load
+          shoot progress:balance
+          shoot lift:bench
+          shoot lift:rdl
+          shoot you
+          shoot you:history
+          shoot method
+
+          # Live Activity: start a workout, then leave the app so the Dynamic Island shows it.
+          shoot logger:rest
+          xcrun simctl launch $UDID com.apple.Preferences
+          sleep 4
+          xcrun simctl io $UDID screenshot "shots/${n}-dynamic-island.png"; n=$((n+1))
+
+          # Lock Screen: lock the simulator through the Simulator app's Device menu.
+          open -a Simulator --args -CurrentDeviceUDID $UDID || true
+          sleep 8
+          osascript -e 'tell application "Simulator" to activate' \
+            -e 'delay 1' \
+            -e 'tell application "System Events" to tell process "Simulator" to click menu item "Lock" of menu "Device" of menu bar 1' || \
+          osascript -e 'tell application "Simulator" to activate' -e 'tell application "System Events" to keystroke "l" using {command down}' || true
+          sleep 4
+          xcrun simctl io $UDID screenshot "shots/${n}-lock-screen.png" || true
+          ls -la shots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: shots

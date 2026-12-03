@@ -24,14 +24,16 @@ struct LoggerView: View {
                             Text(n).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
-                    exerciseList
+                    exerciseList.id("list")
                 }
                 .padding(16)
             }
+            .demoScroll()
             bottomButton
         }
         .background(Theme.canvas.ignoresSafeArea())
         .overlay { if let i = workout.effortPrompt { effortOverlay(i) } }
+        .task { if Demo.at("logger") && Demo.anchor == "finish" { showFinish = true } }
         .sheet(isPresented: $showFinish) {
             FinishSheet { rpe in
                 showFinish = false

@@ -52,6 +52,13 @@ struct OnboardingView: View {
         }
         .background(Theme.canvas.ignoresSafeArea())
         .onAppear {
+            if let s = Demo.onboardingStep {
+                step = s
+                p = Demo.profile(createdAt: Date())
+                p.name = ""
+                hasFight = s == 7
+                return
+            }
             if let e = editing ?? store.profile {
                 p = e
                 hasFight = e.fightDate != nil

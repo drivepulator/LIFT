@@ -3,23 +3,25 @@ import Charts
 
 struct ProgressTab: View {
     @EnvironmentObject private var store: Store
+    @State private var path: [String] = Demo.at("lift") ? [Demo.anchor ?? "bench"] : []
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(spacing: 16) {
                     if let p = store.profile {
                         let ratings = store.ratings
-                        weeklyCard(p)
-                        bodyParts(ratings)
-                        lifts(ratings, p)
-                        volume
-                        load
-                        balance(ratings)
+                        weeklyCard(p).id("week")
+                        bodyParts(ratings).id("body")
+                        lifts(ratings, p).id("lifts")
+                        volume.id("volume")
+                        load.id("load")
+                        balance(ratings).id("balance")
                     }
                 }
                 .padding(16)
             }
+            .demoScroll()
             .background(Theme.canvas.ignoresSafeArea())
             .navigationTitle("Progress")
             .navigationDestination(for: String.self) { id in LiftDetailView(exerciseID: id) }

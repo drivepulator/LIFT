@@ -2,7 +2,18 @@ import SwiftUI
 
 @main
 struct LiftApp: App {
-    @StateObject private var store = Store()
+    @StateObject private var store: Store
+
+    init() {
+        if Demo.isActive {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let s = Store(directory: dir)
+            Demo.seed(s)
+            _store = StateObject(wrappedValue: s)
+        } else {
+            _store = StateObject(wrappedValue: Store())
+        }
+    }
     @StateObject private var monitor = HeartRateMonitor()
     @StateObject private var health = HealthKitManager()
 
@@ -49,6 +60,7 @@ struct RootView: View {
             ReviewView(session: s)
         }
         .task {
+            if Demo.isActive { runDemo(); return }
             monitor.resumeIfPaired()
             if let d = store.loadDraft(), live == nil {
                 let w = LiveWorkout(draft: d)
@@ -61,6 +73,26 @@ struct RootView: View {
             if p == .active { Task { await refreshHealth() } }
         }
         .background(Theme.canvas.ignoresSafeArea())
+    }
+
+    /// Screenshot mode: open the requested screen with a strap "connected".
+    private func runDemo() {
+        guard store.isSetUp else { return }
+        monitor.simulate(bpm: 128, name: "Polar H10")
+        switch Demo.screen {
+        case "progress", "lift": tab = 1
+        case "you", "method": tab = 2
+        case "logger":
+            guard let p = store.profile else { return }
+            let a = store.advice
+            let w = LiveWorkout(type: a.session == .zone2 || a.session == nil ? .upperA : a.session!, mode: a.mode,
+                                light: a.light, profile: p, sessions: store.sessions)
+            w.attach(monitor: monitor, store: store)
+            Demo.prepare(w)
+            live = w
+        case "review": finished = store.sessions.last
+        default: tab = 0
+        }
     }
 
     private func start(_ type: SessionType, _ mode: SessionMode, _ light: Bool) {

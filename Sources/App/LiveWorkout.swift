@@ -101,7 +101,9 @@ final class LiveWorkout: ObservableObject {
             default: break
             }
         }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        if !Demo.isActive {
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
         startActivity()
     }
 

@@ -16,7 +16,7 @@ struct TodayView: View {
                     let advice = store.advice
                     let readiness = store.readiness
                     coachCard(advice, readiness)
-                    readinessCard(readiness)
+                    readinessCard(readiness).id("readiness")
                     if let profile = store.profile,
                        let deload = Coach.deloadSuggestion(profile: profile, sessions: store.sessions, recentReadiness: []) {
                         deloadCard(deload, profile)
@@ -26,11 +26,18 @@ struct TodayView: View {
                         SectionTitle("This week")
                         WeekPlanList(plan: store.plan, today: Weekday.of(Date()))
                     }
+                    .id("week")
                 }
                 .padding(16)
             }
+            .demoScroll()
             .background(Theme.canvas.ignoresSafeArea())
             .navigationTitle(greeting)
+            .task {
+                if Demo.at("check") { showCheck = true }
+                if Demo.at("strap") { showStrap = true }
+                if Demo.at("picker") { showPicker = true }
+            }
             .sheet(isPresented: $showCheck) { MorningCheckView() }
             .sheet(isPresented: $showStrap) { StrapView() }
             .confirmationDialog("Pick a session", isPresented: $showPicker, titleVisibility: .visible) {
@@ -314,7 +321,7 @@ struct StrapView: View {
             .navigationTitle("Heart-rate strap")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear { monitor.start() }
+            .onAppear { if !Demo.isActive { monitor.start() } }
         }
     }
 }

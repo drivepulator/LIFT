@@ -87,6 +87,17 @@ final class HeartRateMonitor: NSObject, ObservableObject {
         return bpm
     }
 
+    /// Screenshot mode: pretend a strap is connected and beating.
+    func simulate(bpm: Int, name: String) {
+        state = .connected
+        deviceName = name
+        self.bpm = bpm
+        lastBeat = Date()
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { self?.lastBeat = Date() }
+        }
+    }
+
     private func reconnectSaved() {
         guard let central, central.state == .poweredOn, peripheral == nil,
               let s = UserDefaults.standard.string(forKey: savedKey), let id = UUID(uuidString: s),
