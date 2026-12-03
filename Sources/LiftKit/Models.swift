@@ -102,6 +102,20 @@ struct Profile: Codable, Equatable {
     /// Weights the user said they can do, keyed by exercise ID (kg × 5 reps).
     var seedWeights: [String: Double] = [:]
     var createdAt: Date = Date()
+    /// Optional so profiles saved before these settings existed still load.
+    var unitRaw: WeightUnit?
+    var squatRaw: Bool?
+
+    var units: WeightUnit {
+        get { unitRaw ?? .kg }
+        set { unitRaw = newValue }
+    }
+
+    /// Adds a light front squat to leg day so quads get a level.
+    var includeSquat: Bool {
+        get { squatRaw ?? false }
+        set { squatRaw = newValue }
+    }
 
     var gear: Set<Equipment> { setup.equipment }
 

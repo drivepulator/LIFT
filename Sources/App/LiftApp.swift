@@ -8,6 +8,7 @@ struct LiftApp: App {
         if Demo.isActive {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             let s = Store(directory: dir)
+            s.familyLinkEnabled = false
             Demo.seed(s)
             _store = StateObject(wrappedValue: s)
         } else {
@@ -80,7 +81,7 @@ struct RootView: View {
         guard store.isSetUp else { return }
         monitor.simulate(bpm: 128, name: "Polar H10")
         switch Demo.screen {
-        case "progress", "lift": tab = 1
+        case "progress", "lift", "part": tab = 1
         case "you", "method": tab = 2
         case "logger":
             guard let p = store.profile else { return }
@@ -117,7 +118,9 @@ struct RootView: View {
     }
 
     private func refreshHealth() async {
+        store.syncFamily()
         guard health.isAuthorized else { return }
+        await health.requestNewTypesIfNeeded()
         store.setHealthFights(await health.fightSessions())
     }
 }

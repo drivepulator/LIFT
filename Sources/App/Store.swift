@@ -4,19 +4,26 @@ import SwiftUI
 /// All of the user's data, saved as JSON in Application Support. No account, no server.
 @MainActor
 final class Store: ObservableObject {
-    @Published private(set) var profile: Profile?
+    @Published private(set) var profile: Profile? {
+        didSet { Units.current = profile?.units ?? .kg }
+    }
     @Published private(set) var sessions: [WorkoutSession] = []
     @Published private(set) var checks: [MorningCheck] = []
     @Published private(set) var healthFights: [FightLoad] = []
     @Published private(set) var plan: [DayPlan] = []
+    /// FIGHT's entry in the shared family file (nil when there's no App Group or FIGHT hasn't written yet).
+    @Published private(set) var family: FamilyEntry?
 
     private let dir: URL
+    /// Off in screenshot mode so sample data never reaches the real shared file.
+    var familyLinkEnabled = true
 
     init(directory: URL? = nil) {
         let base = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         dir = base.appendingPathComponent("LIFT", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         profile = read("profile.json")
+        Units.current = profile?.units ?? .kg
         sessions = read("sessions.json") ?? []
         checks = read("checks.json") ?? []
         replan()
@@ -30,12 +37,14 @@ final class Store: ObservableObject {
         profile = p
         write(p, "profile.json")
         replan()
+        publishFamily()
     }
 
     func add(_ s: WorkoutSession) {
         sessions.append(s)
         sessions.sort { $0.start < $1.start }
         write(sessions, "sessions.json")
+        publishFamily()
     }
 
     func update(_ s: WorkoutSession) {
@@ -47,6 +56,7 @@ final class Store: ObservableObject {
     func delete(_ s: WorkoutSession) {
         sessions.removeAll { $0.id == s.id }
         write(sessions, "sessions.json")
+        publishFamily()
     }
 
     func saveCheck(_ c: MorningCheck) {
@@ -55,9 +65,36 @@ final class Store: ObservableObject {
         checks.sort { $0.date < $1.date }
         checks = Array(checks.suffix(120))
         write(checks, "checks.json")
+        publishFamily()
     }
 
     func setHealthFights(_ f: [FightLoad]) { healthFights = f }
+
+    // MARK: Family link (FIGHT)
+
+    var familyLinkActive: Bool { familyLinkEnabled && FamilyLinkIO.isAvailable }
+
+    /// Reads FIGHT's entry, takes over its fight date and today's check if LIFT has none, then publishes ours.
+    func syncFamily() {
+        guard familyLinkActive else { return }
+        family = FamilyLinkIO.read()?.apps[FamilyLink.fight]
+        if let p = profile, let d = FamilyLink.newFightDate(family, profile: p) {
+            var q = p; q.fightDate = d
+            profile = q
+            write(q, "profile.json")
+            replan()
+        }
+        if let c = FamilyLink.importedCheck(family, own: todayCheck) {
+            checks.append(c)
+            write(checks, "checks.json")
+        }
+        publishFamily()
+    }
+
+    private func publishFamily() {
+        guard familyLinkActive, let p = profile else { return }
+        FamilyLinkIO.write(FamilyLink.entry(profile: p, sessions: sessions, check: todayCheck, readiness: readiness.score))
+    }
 
     func resetAll() {
         for f in ["profile.json", "sessions.json", "checks.json", "draft.json"] {
@@ -80,7 +117,8 @@ final class Store: ObservableObject {
 
     var fights: [FightLoad] {
         guard let profile else { return [] }
-        return Load.fightLoads(health: healthFights, profile: profile)
+        let logged = healthFights + FamilyLink.fights(family, health: healthFights)
+        return Load.fightLoads(health: logged, profile: profile)
     }
 
     var loadDays: [Load.Day] {

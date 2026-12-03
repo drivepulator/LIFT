@@ -179,7 +179,7 @@ enum Coach {
             let before = previous.compactMap { Strength.sessionBest($0, exerciseID: id, bodyWeight: bw) }.max()
             if let before, now1 > before * 1.005 {
                 let pct = Int(((now1 / before) - 1) * 100)
-                prs.append("\(ex.name) \(fmt(before)) → \(fmt(now1)) kg e1RM (+\(max(1, pct)) %)")
+                prs.append("\(ex.name) \(profile.units.number(before)) → \(profile.units.text(now1)) e1RM (+\(max(1, pct)) %)")
                 if let a = Strength.rating(exercise: ex, e1RM: before, profile: profile),
                    let b = Strength.rating(exercise: ex, e1RM: now1, profile: profile), b.level > a.level {
                     levelUps.append("\(ex.name): \(b.level.name)")
@@ -245,7 +245,7 @@ enum Coach {
         for ex in ExerciseLibrary.rankedLifts {
             guard let nowBest = Strength.currentBest(sessions, exerciseID: ex.id, bodyWeight: profile.bodyWeight, now: now, days: 7),
                   let before = Strength.currentBest(older, exerciseID: ex.id, bodyWeight: profile.bodyWeight, now: weekAgo) else { continue }
-            if nowBest > before * 1.005 { gains.append("\(ex.name) +\(fmt(nowBest - before)) kg") }
+            if nowBest > before * 1.005 { gains.append("\(ex.name) +\(profile.units.text(nowBest - before))") }
         }
         if !gains.isEmpty { lines.append("Stronger: " + gains.joined(separator: ", ") + ".") }
 

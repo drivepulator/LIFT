@@ -45,12 +45,13 @@ enum Progression {
                 // No weight to add (bands, push-ups): keep adding reps.
                 target = SetTarget(weight: weight, reps: minReps + 1)
             } else {
-                target = SetTarget(weight: round(weight + inc, step: exercise.step), reps: range.lowerBound)
+                target = SetTarget(weight: profile.units.roundKg(weight + profile.units.incrementKg(for: exercise), for: exercise),
+                                   reps: range.lowerBound)
             }
         } else if history.count >= 2,
                   let a = history[0].first?.reps, let b = history[1].first?.reps,
                   a < range.lowerBound, b < range.lowerBound, weight > 0 {
-            target = SetTarget(weight: round(weight * 0.9, step: exercise.step), reps: range.lowerBound)
+            target = SetTarget(weight: profile.units.roundKg(weight * 0.9, for: exercise), reps: range.lowerBound)
         } else {
             target = SetTarget(weight: weight, reps: min(range.upperBound, max(range.lowerBound, minReps + 1)))
         }
@@ -73,19 +74,19 @@ enum Progression {
             // Start at ~75 % of what they could do for the bottom of the range, to learn the groove.
             let load = Strength.weight(forReps: exercise.repRange.lowerBound, e1RM: e1) * 0.85
             let added = exercise.isBodyweight ? load - profile.bodyWeight : load
-            return round(added, step: exercise.step)
+            return profile.units.roundKg(added, for: exercise)
         }
-        return exercise.startWeight
+        return profile.units.roundKg(exercise.startWeight, for: exercise)
     }
 
     /// Warm-up ramp for the first heavy lift: bar/empty, ~50 %, ~70 %, ~85 %.
-    static func warmups(for exercise: Exercise, working: Double) -> [SetTarget] {
+    static func warmups(for exercise: Exercise, working: Double, units: WeightUnit = .kg) -> [SetTarget] {
         guard exercise.kind == .compound, exercise.usesWeight, !exercise.isBodyweight, working >= 40 else { return [] }
-        let floor = exercise.equipment.contains(.barbell) ? 20.0 : 0
+        let floor = exercise.equipment.contains(.barbell) ? units.barKg : 0
         var out: [SetTarget] = []
         if floor > 0 { out.append(SetTarget(weight: floor, reps: 10)) }
         for (pct, reps) in [(0.5, 8), (0.7, 5), (0.85, 2)] {
-            let w = round(working * pct, step: exercise.step)
+            let w = units.roundKg(working * pct, for: exercise)
             if w > (out.last?.weight ?? 0) && w < working { out.append(SetTarget(weight: w, reps: reps)) }
         }
         return out

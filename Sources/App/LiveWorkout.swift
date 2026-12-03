@@ -68,7 +68,7 @@ final class LiveWorkout: ObservableObject {
             let t = Progression.target(for: ex, sessions: sessions, profile: profile, mode: mode)
             var warm: [SetTarget] = []
             if firstHeavy && ex.kind == .compound && ex.usesWeight {
-                warm = Progression.warmups(for: ex, working: t.weight)
+                warm = Progression.warmups(for: ex, working: t.weight, units: profile.units)
                 firstHeavy = false
             }
             return WorkoutItem(planned: p, warmups: warm, target: t)
@@ -137,7 +137,7 @@ final class LiveWorkout: ObservableObject {
         guard let n = items.indices.first(where: { $0 > index && !items[$0].isComplete }) else { return nil }
         let item = items[n]
         let t = item.warmups.first ?? item.target
-        return item.exercise.usesWeight ? "Next: \(item.exercise.name), \(t.weight.kg) kg × \(t.reps)" : "Next: \(item.exercise.name)"
+        return item.exercise.usesWeight ? "Next: \(item.exercise.name), \(t.weight.wtu) × \(t.reps)" : "Next: \(item.exercise.name)"
     }
 
     private func prefill() {
@@ -240,7 +240,7 @@ final class LiveWorkout: ObservableObject {
         item.planned.alternatives = item.planned.alternatives.filter { $0 != exerciseID } + [old]
         item.planned.exerciseID = exerciseID
         item.target = Progression.target(for: ex, sessions: sessions, profile: profile, mode: mode)
-        item.warmups = item.done.isEmpty && !item.warmups.isEmpty ? Progression.warmups(for: ex, working: item.target.weight) : []
+        item.warmups = item.done.isEmpty && !item.warmups.isEmpty ? Progression.warmups(for: ex, working: item.target.weight, units: profile.units) : []
         item.done = []
         items[index] = item
         prefill()
@@ -344,7 +344,7 @@ final class LiveWorkout: ObservableObject {
     private var activityState: LiftActivityAttributes.ContentState {
         let c = current
         let target: String
-        if let c, c.exercise.usesWeight { target = "\(weight.kg) kg × \(reps)" } else { target = "\(reps) \(unitLabel)" }
+        if let c, c.exercise.usesWeight { target = "\(weight.wtu) × \(reps)" } else { target = "\(reps) \(unitLabel)" }
         return LiftActivityAttributes.ContentState(
             exercise: c?.exercise.name ?? "Done", setLabel: allDone ? "All sets done" : setLabel, target: target,
             isResting: isResting, restEnd: restEnd ?? Date(), bpm: bpm ?? 0, finished: allDone)

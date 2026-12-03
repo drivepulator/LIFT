@@ -170,6 +170,7 @@ struct MorningCheckView: View {
     @State private var check = MorningCheck()
     @State private var sleep: Double = 7.5
     @State private var measuring = false
+    @State private var measuredHere = false
     @State private var measureLeft = 60
 
     var body: some View {
@@ -223,6 +224,10 @@ struct MorningCheckView: View {
                         check.sleepHours = sleep
                         check.date = Date()
                         store.saveCheck(check)
+                        if measuredHere {
+                            let c = check
+                            Task { await health.saveMorning(restingHR: c.restingHR, rmssd: c.hrv, at: c.date) }
+                        }
                         Haptics.success()
                         dismiss()
                     }
@@ -260,6 +265,7 @@ struct MorningCheckView: View {
             let n = min(monitor.rr.count, monitor.rrCount - startCount)
             if let v = HRV.rmssd(Array(monitor.rr.suffix(n))) { check.hrv = v }
             if !hrs.isEmpty { check.restingHR = hrs.sorted()[hrs.count / 4] }
+            measuredHere = true
             Haptics.success()
         }
     }

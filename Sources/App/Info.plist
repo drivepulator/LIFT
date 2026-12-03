@@ -29,7 +29,7 @@
 	<key>NSHealthShareUsageDescription</key>
 	<string>LIFT reads your kickboxing workouts, body weight, sleep and heart-rate variability so the coach knows how recovered you are.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>LIFT saves your finished strength workouts and heart rate to Apple Health.</string>
+	<string>LIFT saves your finished strength workouts, heart rate and the resting heart rate you measure with your strap to Apple Health, so FIGHT can use them too.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

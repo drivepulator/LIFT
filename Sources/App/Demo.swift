@@ -47,6 +47,8 @@ enum Demo {
         p.restingHR = 56
         p.maxHR = Profile.estimatedMaxHR(age: 27)
         p.seedWeights = ["bench": 50, "row": 45, "rdl": 70, "ohp": 32.5]
+        // `-lb` shows the same athlete in pounds.
+        if ProcessInfo.processInfo.arguments.contains("-lb") { p.units = .lb }
         p.createdAt = createdAt
         return p
     }

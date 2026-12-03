@@ -134,11 +134,12 @@ struct LoggerView: View {
     private func numbers(_ c: WorkoutItem) -> some View {
         VStack(spacing: 12) {
             if c.exercise.usesWeight {
-                NumberRow(label: c.exercise.isBodyweight ? "kg added" : "kg", text: workout.weight.kg,
-                          minus: { workout.weight = max(0, workout.weight - c.exercise.step) },
-                          plus: { workout.weight += c.exercise.step })
+                let u = Units.current
+                NumberRow(label: c.exercise.isBodyweight ? "\(u.label) added" : u.label, text: workout.weight.wt,
+                          minus: { workout.weight = u.roundKg(max(0, workout.weight - u.stepKg(for: c.exercise)), for: c.exercise) },
+                          plus: { workout.weight = u.roundKg(workout.weight + u.stepKg(for: c.exercise), for: c.exercise) })
                 if c.exercise.equipment.contains(.barbell) {
-                    let plates = Progression.plates(for: workout.weight)
+                    let plates = u.plates(forKg: workout.weight)
                     Text(plates.isEmpty ? "Empty bar" : "Each side: " + plates.map(\.kg).joined(separator: " + "))
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -181,7 +182,7 @@ struct LoggerView: View {
     private func summary(_ item: WorkoutItem) -> String {
         let done = "\(item.workDone)/\(item.planned.sets)"
         guard item.exercise.usesWeight else { return "\(done) × \(item.target.reps)" }
-        return "\(done) · \(item.target.weight.kg) kg × \(item.target.reps)"
+        return "\(done) · \(item.target.weight.wtu) × \(item.target.reps)"
     }
 
     private var bottomButton: some View {

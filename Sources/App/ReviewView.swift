@@ -43,7 +43,7 @@ struct ReviewView: View {
             stat("\(session.workSets.count)", "sets")
             stat(Volume.tonnage(session, bodyWeight: p.bodyWeight) >= 1000
                  ? String(format: "%.1f t", Volume.tonnage(session, bodyWeight: p.bodyWeight) / 1000)
-                 : "\(Int(Volume.tonnage(session, bodyWeight: p.bodyWeight))) kg", "lifted")
+                 : Volume.tonnage(session, bodyWeight: p.bodyWeight).wtr, "lifted")
             if let hr = session.averageHR { stat("\(hr)", "avg bpm") }
         }
     }
@@ -83,7 +83,7 @@ struct ReviewView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(ex.name).font(.headline)
                         Text(session.sets.filter { $0.exerciseID == id }.map { s in
-                            let w = ex.usesWeight ? "\(s.weight.kg)×" : ""
+                            let w = ex.usesWeight ? "\(s.weight.wt)×" : ""
                             return (s.isWarmup ? "(" : "") + w + "\(s.reps)" + (s.isWarmup ? ")" : "")
                         }.joined(separator: "  "))
                         .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)

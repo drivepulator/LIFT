@@ -60,7 +60,7 @@ jobs:
           plutil -extract NSExtension.NSExtensionPointIdentifier raw "$WIDGET/Info.plist" | grep -q com.apple.widgetkit-extension
           echo "All required Info.plist keys present."
 
-      # Ad-hoc signature that only carries the HealthKit entitlement; Sideloadly
+      # Ad-hoc signature that carries the HealthKit and App Group entitlements; Sideloadly
       # reads it when re-signing with your Apple ID (same as FIGHT).
       - name: Package IPA with embedded entitlements
         run: |
@@ -71,6 +71,7 @@ jobs:
           codesign --force --sign - --timestamp=none "$APP/PlugIns/LIFTWidget.appex"
           codesign --force --sign - --timestamp=none --entitlements Config/LIFT.entitlements "$APP"
           codesign -d --entitlements - "$APP" 2>/dev/null | grep -q com.apple.developer.healthkit
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -q group.com.shon.family
           zip -qry LIFT.ipa Payload
 
       - name: Upload Unsigned IPA Artifact

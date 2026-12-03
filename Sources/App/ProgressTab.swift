@@ -4,6 +4,7 @@ import Charts
 struct ProgressTab: View {
     @EnvironmentObject private var store: Store
     @State private var path: [String] = Demo.at("lift") ? [Demo.anchor ?? "bench"] : []
+    @State private var selectedPart: Muscle? = Demo.at("part") ? Muscle(rawValue: Demo.anchor ?? "") : nil
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -12,9 +13,9 @@ struct ProgressTab: View {
                     if let p = store.profile {
                         let ratings = store.ratings
                         weeklyCard(p).id("week")
-                        bodyParts(ratings).id("body")
+                        bodyParts(ratings, p).id("body")
                         lifts(ratings, p).id("lifts")
-                        volume.id("volume")
+                        volume(p).id("volume")
                         load.id("load")
                         balance(ratings).id("balance")
                     }
@@ -41,10 +42,13 @@ struct ProgressTab: View {
 
     // MARK: Body parts
 
-    private func bodyParts(_ ratings: [Strength.LiftRating]) -> some View {
+    private func bodyParts(_ ratings: [Strength.LiftRating], _ p: Profile) -> some View {
         let parts = Strength.bodyParts(ratings)
         let scored = parts.compactMap(\.score)
         let overall = scored.isEmpty ? nil : Strength.level(score: scored.reduce(0, +) / Double(scored.count))
+        let inPlan = Templates.rankedMuscles(plan: store.plan, profile: p)
+        let weakest = parts.filter { $0.score != nil }.min { ($0.score ?? 0) < ($1.score ?? 0) }?.muscle
+        let pick = selectedPart ?? weakest ?? .chest
         return Card {
             HStack {
                 SectionTitle("Body parts")
@@ -52,23 +56,52 @@ struct ProgressTab: View {
                     Text("Overall: \(overall.name)").font(.caption.weight(.heavy)).foregroundStyle(Theme.color(overall))
                 }
             }
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(parts) { part in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(part.muscle.name).font(.subheadline.weight(.semibold))
-                        Text(part.level?.name ?? "No data yet")
-                            .font(.headline).foregroundStyle(Theme.color(part.level))
-                        LevelBar(score: part.score)
+            BodyMapView(parts: parts, inPlan: inPlan, selected: Binding(get: { pick }, set: { selectedPart = $0 }))
+            if let part = parts.first(where: { $0.muscle == pick }) {
+                partDetail(part, inPlan: inPlan.contains(pick))
+            }
+            HStack(spacing: 10) {
+                ForEach(StrengthLevel.allCases, id: \.self) { l in
+                    HStack(spacing: 4) {
+                        Circle().fill(Theme.color(l)).frame(width: 8, height: 8)
+                        Text(l.name).font(.caption2).foregroundStyle(.secondary)
                     }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
+            .frame(maxWidth: .infinity)
             if scored.isEmpty {
                 Text("Log a few sessions and every body part gets a level.").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func partDetail(_ part: Strength.BodyPartRating, inPlan: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(part.muscle.name).font(.headline)
+                Spacer()
+                Text(part.level?.name ?? (inPlan ? "No data yet" : "Not in your plan"))
+                    .font(.subheadline.weight(.bold)).foregroundStyle(part.level == nil ? Color.secondary : Theme.color(part.level))
+            }
+            if part.score != nil { LevelBar(score: part.score) }
+            Group {
+                if let best = part.bestLift {
+                    Text(best.exercise.primary.contains(part.muscle)
+                         ? "From your \(best.exercise.name): \(best.e1RM.wtr) est. max."
+                         : "Estimated from your \(best.exercise.name) until you log arm lifts.")
+                } else if inPlan {
+                    Text("Gets a level after your first session with a ranked lift for it.")
+                } else if part.muscle == .quads {
+                    Text("Kickboxing covers your legs, so the plan skips squats. Turn on light front squats in You → Training to rank them.")
+                } else {
+                    Text("None of your planned lifts rank this body part yet.")
+                }
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: Lifts
@@ -93,11 +126,11 @@ struct ProgressTab: View {
                         }
                         LevelBar(score: r.score)
                         HStack {
-                            Text("\(r.e1RM.rounded().kg) kg est. max").font(.caption)
+                            Text("\(r.e1RM.wtr) est. max").font(.caption)
                             Spacer()
                             if let next = r.nextTarget, let lvl = r.level.next {
                                 let weeks = Strength.weeksToNext(r, history: Strength.history(store.sessions, exerciseID: r.exercise.id, bodyWeight: p.bodyWeight))
-                                Text("\(lvl.name) at \(next.rounded().kg) kg" + (weeks.map { " · ~\($0) wk" } ?? ""))
+                                Text("\(lvl.name) at \(next.wtr)" + (weeks.map { " · ~\($0) wk" } ?? ""))
                                     .font(.caption)
                             }
                         }
@@ -123,23 +156,30 @@ struct ProgressTab: View {
 
     // MARK: Volume
 
-    private var volume: some View {
-        let vol = Volume.thisWeek(store.sessions)
+    private func volume(_ p: Profile) -> some View {
+        let done = Volume.thisWeek(store.sessions)
+        let planned = Volume.plannedRemaining(plan: store.plan, profile: p, sessions: store.sessions)
         let muscles = Muscle.allCases.filter { $0 != .core }
         return Card {
             SectionTitle("Hard sets this week")
             Chart {
                 ForEach(muscles) { m in
+                    let d = done[m] ?? 0
+                    let total = d + (planned[m] ?? 0)
                     RectangleMark(xStart: .value("Low", m.weeklySetTarget.lowerBound), xEnd: .value("High", m.weeklySetTarget.upperBound),
                                   y: .value("Muscle", m.name), height: .ratio(0.8))
                         .foregroundStyle(Color.green.opacity(0.15))
-                    BarMark(x: .value("Sets", vol[m] ?? 0), y: .value("Muscle", m.name), height: .ratio(0.5))
-                        .foregroundStyle((vol[m] ?? 0) >= m.weeklySetTarget.lowerBound ? Color.green : Theme.accent)
+                    if total > d {
+                        BarMark(xStart: .value("Done", d), xEnd: .value("Planned", min(total, 22)), y: .value("Muscle", m.name), height: .ratio(0.5))
+                            .foregroundStyle(Color.white.opacity(0.18))
+                    }
+                    BarMark(xStart: .value("Start", 0), xEnd: .value("Done", min(d, 22)), y: .value("Muscle", m.name), height: .ratio(0.5))
+                        .foregroundStyle(d >= m.weeklySetTarget.lowerBound ? Color.green : Theme.accent)
                 }
             }
             .chartXScale(domain: 0...22)
             .frame(height: 260)
-            Text("Green band = the range that builds muscle. Quads and neck need less: kickboxing covers some of it.")
+            Text("Solid = done, faded = still planned this week. Green band = the range that builds muscle. Quads and neck need less: kickboxing covers some of it.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -251,15 +291,15 @@ struct LiftDetailView: View {
                     Card {
                         Text(ex.name).font(.title.weight(.bold))
                         if let best, let r = Strength.rating(exercise: ex, e1RM: best, profile: p) {
-                            Text("\(r.level.name) · \(best.rounded().kg) kg estimated max")
+                            Text("\(r.level.name) · \(best.wtr) estimated max")
                                 .font(.headline).foregroundStyle(Theme.color(r.level))
                             Text(String(format: "%.2f × body weight", best / p.bodyWeight)).font(.subheadline).foregroundStyle(.secondary)
                             if let next = r.nextTarget, let lvl = r.level.next, let w = Strength.weeksToNext(r, history: pts) {
-                                Text("\(lvl.name) at \(next.rounded().kg) kg: about \(w) weeks at your rate.")
+                                Text("\(lvl.name) at \(next.wtr): about \(w) weeks at your rate.")
                                     .font(.subheadline)
                             }
                         } else if let best {
-                            Text("\(best.rounded().kg) kg estimated max").font(.headline)
+                            Text("\(best.wtr) estimated max").font(.headline)
                         }
                         Text(ex.cue).font(.caption).foregroundStyle(.secondary)
                     }
@@ -273,13 +313,13 @@ struct LiftDetailView: View {
                     }
                     if let t {
                         Card {
-                            SectionTitle("Standards at \(p.bodyWeight.kg) kg body weight")
+                            SectionTitle("Standards at \(p.bodyWeight.wtr) body weight")
                             ForEach(Array(StrengthLevel.allCases.dropFirst().enumerated()), id: \.offset) { i, l in
                                 HStack {
                                     Circle().fill(Theme.color(l)).frame(width: 10, height: 10)
                                     Text(l.name)
                                     Spacer()
-                                    Text("\(t[i].rounded().kg) kg").font(.subheadline.monospacedDigit())
+                                    Text(t[i].wtr).font(.subheadline.monospacedDigit())
                                 }
                             }
                             Text("Estimated one-rep max. Starting values from common bodyweight-ratio standards, scaled for body weight.")
@@ -295,7 +335,9 @@ struct LiftDetailView: View {
     }
 
     private func chart(_ pts: [Strength.Point], thresholds: [Double]?) -> some View {
-        let maxY = max((pts.map(\.e1RM).max() ?? 0) * 1.15, (thresholds?.first ?? 0) * 1.1)
+        let u = Units.current
+        let maxY = u.show(max((pts.map(\.e1RM).max() ?? 0) * 1.15, (thresholds?.first ?? 0) * 1.1))
+        let thresholds = thresholds?.map { u.show($0) }
         let bands: [Band] = (thresholds.map { t in
             [Band(level: .beginner, low: 0, high: t[0]), Band(level: .novice, low: t[0], high: t[1]),
              Band(level: .intermediate, low: t[1], high: t[2]), Band(level: .advanced, low: t[2], high: t[3]),
@@ -312,9 +354,9 @@ struct LiftDetailView: View {
                         .foregroundStyle(Theme.color(b.level).opacity(0.12))
                 }
                 ForEach(pts) { pt in
-                    LineMark(x: .value("Date", pt.date), y: .value("kg", pt.e1RM))
+                    LineMark(x: .value("Date", pt.date), y: .value("Max", Units.current.show(pt.e1RM)))
                         .foregroundStyle(Theme.accent)
-                    PointMark(x: .value("Date", pt.date), y: .value("kg", pt.e1RM))
+                    PointMark(x: .value("Date", pt.date), y: .value("Max", Units.current.show(pt.e1RM)))
                         .foregroundStyle(Theme.accent)
                 }
             }

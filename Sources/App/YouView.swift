@@ -10,6 +10,13 @@ struct YouView: View {
     @State private var confirmReset = false
     @State private var path: [String] = Demo.at("method") ? ["method"] : []
 
+    /// Which bridge to FIGHT is live: the shared App Group file, or Apple Health only.
+    private var fightLinkStatus: String {
+        guard store.familyLinkActive else { return "Via Apple Health" }
+        guard let f = store.family else { return "Waiting for FIGHT" }
+        return "Linked · " + f.updated.formatted(.relative(presentation: .named))
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             List {
@@ -18,7 +25,7 @@ struct YouView: View {
                         Button { editing = true } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(p.name.isEmpty ? "Your profile" : p.name).font(.headline)
-                                Text("\(p.bodyWeight.kg) kg · \(p.age) y · \(p.experience.name.lowercased()) · \(p.gymDays) gym days · \(p.setup.name.lowercased())")
+                                Text("\(p.bodyWeight.wtr) · \(p.age) y · \(p.experience.name.lowercased()) · \(p.gymDays) gym days · \(p.setup.name.lowercased())")
                                     .font(.subheadline).foregroundStyle(.secondary)
                                 Text(p.fightSessions.isEmpty ? "No kickboxing set"
                                      : "Kickboxing: " + p.fightSessions.map { "\(Weekday.short($0.weekday)) \($0.intensity.name.lowercased())" }.joined(separator: ", "))
@@ -30,9 +37,9 @@ struct YouView: View {
                     }
 
                     Section("Body weight") {
-                        BigStepper(value: Binding(get: { p.bodyWeight }, set: { v in
-                            var q = p; q.bodyWeight = v; store.saveProfile(q)
-                        }), step: 0.5, range: 35...250, unit: "kg")
+                        BigStepper(value: Binding(get: { p.units.show(p.bodyWeight) }, set: { v in
+                            var q = p; q.bodyWeight = p.units.toKg(v); store.saveProfile(q)
+                        }), step: p.units == .kg ? 0.5 : 1, range: p.units == .kg ? 35...250 : 77...550, unit: p.units.label)
                         if health.isAuthorized {
                             Button("Use latest from Apple Health") {
                                 Task {
@@ -43,6 +50,23 @@ struct YouView: View {
                             }
                         }
                     }
+
+                    Section {
+                        Picker("Units", selection: Binding(get: { p.units }, set: { u in
+                            var q = p; q.units = u; store.saveProfile(q)
+                        })) {
+                            ForEach(WeightUnit.allCases) { Text($0.name).tag($0) }
+                        }
+                        Toggle(isOn: Binding(get: { p.includeSquat }, set: { v in
+                            var q = p; q.includeSquat = v; store.saveProfile(q)
+                        })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Light front squats")
+                                Text("2 easy sets on leg days so quads get a level. Off by default: kickboxing covers your legs.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    } header: { Text("Training").id("training") }
 
                     Section("Fight") {
                         if let d = p.fightDate {
@@ -60,7 +84,7 @@ struct YouView: View {
                     }
                 }
 
-                Section("Connections") {
+                Section {
                     Button { showStrap = true } label: {
                         LabeledContent("Heart-rate strap", value: monitor.isConnected ? (monitor.deviceName ?? "Connected") : "Not connected")
                     }
@@ -72,8 +96,9 @@ struct YouView: View {
                             Button("Connect Apple Health") { Task { await health.requestAuthorization() } }
                         }
                     }
+                    LabeledContent("FIGHT", value: fightLinkStatus)
                     if let m = health.statusMessage { Text(m).font(.caption).foregroundStyle(.secondary) }
-                }
+                } header: { Text("Connections").id("connections") }
 
                 Section {
                     if store.sessions.isEmpty {

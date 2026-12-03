@@ -179,6 +179,16 @@ enum Haptics {
 }
 
 extension Double {
-    /// "60", "62.5"
+    /// A plain number: "60", "62.5" (body weight in steppers, counts).
     var kg: String { Coach.fmt(self) }
+    /// A kg value in the user's unit, number only: "62.5" / "135".
+    var wt: String { Units.current.number(self) }
+    /// A kg value in the user's unit with its label: "62.5 kg" / "135 lb".
+    var wtu: String { Units.current.text(self) }
+    /// Rounded to a whole number, with label (estimated maxes, standards).
+    var wtr: String { Units.current.text(self, decimals: false) }
+
+    func rounded(toStep step: Double) -> Double {
+        step > 0 ? (self / step).rounded() * step : self
+    }
 }

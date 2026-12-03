@@ -64,7 +64,10 @@ struct OnboardingView: View {
                 hasFight = e.fightDate != nil
                 if let d = e.fightDate { fightDate = d }
                 if editing != nil { step = 1 }
+            } else if p.unitRaw == nil {
+                p.units = WeightUnit.regional
             }
+            Units.current = p.units
         }
     }
 
@@ -145,7 +148,13 @@ struct OnboardingView: View {
 
             Card {
                 Text("Body weight").font(.subheadline).foregroundStyle(.secondary)
-                BigStepper(value: $p.bodyWeight, step: 0.5, range: 35...250, unit: "kg")
+                Picker("Units", selection: Binding(get: { p.units }, set: { p.units = $0; Units.current = $0 })) {
+                    ForEach(WeightUnit.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                BigStepper(value: Binding(get: { (p.units.show(p.bodyWeight) * 2).rounded() / 2 },
+                                          set: { p.bodyWeight = p.units.toKg($0) }),
+                           step: p.units == .kg ? 0.5 : 1, range: p.units == .kg ? 35...250 : 77...550, unit: p.units.label)
             }
             Card {
                 Text("Age").font(.subheadline).foregroundStyle(.secondary)
@@ -233,9 +242,10 @@ struct OnboardingView: View {
             ForEach(seedLifts, id: \.id) { ex in
                 Card {
                     Text(ex.name).font(.headline)
-                    BigStepper(value: Binding(get: { p.seedWeights[ex.id] ?? 0 },
-                                              set: { p.seedWeights[ex.id] = $0 > 0 ? $0 : nil }),
-                               step: ex.step > 0 ? ex.step : 2.5, range: 0...400, unit: ex.isBodyweight ? "kg added" : "kg")
+                    BigStepper(value: Binding(get: { p.units.show(p.seedWeights[ex.id] ?? 0).rounded(toStep: p.units.step(for: ex)) },
+                                              set: { p.seedWeights[ex.id] = $0 > 0 ? p.units.toKg($0) : nil }),
+                               step: p.units.step(for: ex) > 0 ? p.units.step(for: ex) : 2.5, range: 0...900,
+                               unit: ex.isBodyweight ? "\(p.units.label) added" : p.units.label)
                     if ex.isBodyweight { Text("0 = bodyweight only").font(.caption).foregroundStyle(.secondary) }
                 }
             }

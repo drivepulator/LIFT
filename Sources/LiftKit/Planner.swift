@@ -273,7 +273,7 @@ enum Templates {
         let sets: Int
     }
 
-    private static func slots(_ type: SessionType, light: Bool) -> [Slot] {
+    private static func slots(_ type: SessionType, light: Bool, squat: Bool) -> [Slot] {
         let bench = ["bench", "db_bench", "push_up"]
         let row = ["row", "db_row", "band_row"]
         let vertPull = ["pull_up", "lat_pulldown", "band_row"]
@@ -301,16 +301,20 @@ enum Templates {
             if light {
                 return [Slot(options: hinge, sets: 2), Slot(options: thrust, sets: 2), Slot(options: core, sets: 2)]
             }
-            return [Slot(options: ["box_jump", "squat_jump"], sets: -1), Slot(options: ["broad_jump"], sets: -1),
-                    Slot(options: ["lateral_bound"], sets: -1),
-                    Slot(options: hinge, sets: 3), Slot(options: thrust, sets: 3), Slot(options: single, sets: 2),
-                    Slot(options: hams, sets: 2), Slot(options: core, sets: 2)]
+            var s = [Slot(options: ["box_jump", "squat_jump"], sets: -1), Slot(options: ["broad_jump"], sets: -1),
+                     Slot(options: ["lateral_bound"], sets: -1)]
+            // Opt-in: two light sets of front squat, so quads get a level without beating up the legs.
+            if squat { s.append(Slot(options: ["front_squat", "squat", "goblet_squat"], sets: 2)) }
+            s += [Slot(options: hinge, sets: 3), Slot(options: thrust, sets: 3), Slot(options: single, sets: squat ? 1 : 2),
+                  Slot(options: hams, sets: 2), Slot(options: core, sets: 2)]
+            return s
         case .fullA:
             return [Slot(options: bench, sets: 3), Slot(options: row, sets: 3), Slot(options: hinge, sets: light ? 2 : 3),
                     Slot(options: thrust, sets: 2), Slot(options: raise, sets: 2), Slot(options: core, sets: 2)]
         case .fullB:
             var s: [Slot] = light ? [] : [Slot(options: ["box_jump", "squat_jump"], sets: -2), Slot(options: ["broad_jump"], sets: -2)]
             s += [Slot(options: press, sets: 3), Slot(options: vertPull, sets: 3)]
+            if !light && squat { s.append(Slot(options: ["front_squat", "squat", "goblet_squat"], sets: 2)) }
             if !light { s += [Slot(options: single, sets: 2), Slot(options: hams, sets: 2)] }
             s += [Slot(options: curl, sets: 2), Slot(options: ["neck_flexion"], sets: 2)]
             return s
@@ -329,9 +333,10 @@ enum Templates {
         let gear = profile.gear
         var used = Set<String>()
         var out: [PlannedExercise] = []
-        let plyoSlots = slots(type, light: light).filter { $0.sets < 0 }.count
+        let all = slots(type, light: light, squat: profile.includeSquat)
+        let plyoSlots = all.filter { $0.sets < 0 }.count
 
-        for slot in slots(type, light: light) {
+        for slot in all {
             let available = slot.options.filter { ExerciseLibrary.get($0)?.isAvailable(with: gear) == true }
             guard let pick = available.first(where: { !used.contains($0) }), let ex = ExerciseLibrary.get(pick) else { continue }
             if ex.kind == .plyo && (mode == .easy || mode == .taper || mode == .deload) { continue }
@@ -350,6 +355,41 @@ enum Templates {
                 }
             }
             out.append(PlannedExercise(exerciseID: pick, sets: sets, alternatives: available.filter { $0 != pick }))
+        }
+        return out
+    }
+}
+
+extension Templates {
+    /// Ranked body parts the week's plan trains with a lift that has strength standards.
+    static func rankedMuscles(plan: [DayPlan], profile: Profile) -> Set<Muscle> {
+        var out: Set<Muscle> = []
+        for day in plan {
+            guard let type = day.gym else { continue }
+            for item in build(type, profile: profile, light: day.lightLegs) {
+                guard let ex = item.exercise, ex.standard != nil else { continue }
+                out.formUnion(ex.primary)
+                if ex.secondary.contains(.arms) { out.insert(.arms) }
+            }
+        }
+        return out
+    }
+}
+
+extension Volume {
+    /// Hard sets still to come this week: plan days after today, plus today if it hasn't been trained.
+    static func plannedRemaining(plan: [DayPlan], profile: Profile, sessions: [WorkoutSession],
+                                 now: Date = Date(), calendar: Calendar = .current) -> [Muscle: Double] {
+        let today = Weekday.of(now, calendar: calendar)
+        let trainedToday = sessions.contains { calendar.isDate($0.start, inSameDayAs: now) }
+        var out: [Muscle: Double] = [:]
+        for day in plan {
+            guard let type = day.gym, day.weekday > today || (day.weekday == today && !trainedToday) else { continue }
+            for item in Templates.build(type, profile: profile, light: day.lightLegs) where item.sets > 0 {
+                guard let ex = item.exercise, ex.kind != .plyo, ex.kind != .cardio else { continue }
+                for m in ex.primary { out[m, default: 0] += Double(item.sets) }
+                for m in ex.secondary { out[m, default: 0] += Double(item.sets) * 0.5 }
+            }
         }
         return out
     }
