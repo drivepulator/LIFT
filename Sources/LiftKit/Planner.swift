@@ -119,7 +119,7 @@ enum WeekPlanner {
             let fight = fights[d]
             let gym = gymByDay[d]
             let light = gym.map { $0.hasLegs && legPenalty(day: d, fights) >= 1000 } ?? false
-            let time: TimeOfDay? = gym == nil ? nil : (fight.map { $0.time == .morning ? .evening : .morning })
+            let time: TimeOfDay? = gym == nil ? nil : fight.map { f -> TimeOfDay in f.time == .morning ? TimeOfDay.evening : TimeOfDay.morning }
             return DayPlan(weekday: d, fight: fight, gym: gym, gymTime: time, lightLegs: light,
                            zone2: zone2Days.contains(d), note: note(day: d, gym: gym, fight: fight, fights: fights, light: light))
         }
@@ -183,24 +183,34 @@ enum WeekPlanner {
         return s
     }
 
-    private static func pickZone2Days(count: Int, gymByDay: [Int: SessionType], fights: [Int: FightSession]) -> Set<Int> {
-        let busy = Set(gymByDay.keys).union(fights.keys)
-        let restDays = (1...7).filter { !busy.contains($0) }
-        let ranked = (1...7).map { d -> (Int, Double) in
-            var c: Double
-            switch fights[d]?.intensity {
-            case .sparring?: c = 100
-            case .hard?: c = 30
-            case .technique?: c = 12
-            case nil: c = gymByDay[d] == nil ? 5 : 0
+    private static func zone2Cost(day d: Int, gymByDay: [Int: SessionType], fights: [Int: FightSession], restDays: [Int]) -> Double {
+        var c: Double = 0
+        if let f = fights[d] {
+            switch f.intensity {
+            case .sparring: c = 100
+            case .hard: c = 30
+            case .technique: c = 12
             }
-            if gymByDay[d]?.hasLegs == true { c += 3 }
-            if restDays == [d] { c += 100 }
-            return (d, c)
-        }.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 < $1.1 }
+        } else if gymByDay[d] == nil {
+            c = 5
+        }
+        if gymByDay[d]?.hasLegs == true { c += 3 }
+        if restDays.count == 1 && restDays[0] == d { c += 100 }
+        return c
+    }
+
+    private static func pickZone2Days(count: Int, gymByDay: [Int: SessionType], fights: [Int: FightSession]) -> Set<Int> {
+        let busy: Set<Int> = Set(gymByDay.keys).union(fights.keys)
+        let restDays: [Int] = (1...7).filter { !busy.contains($0) }
+        var costs: [(day: Int, cost: Double)] = []
+        for d in 1...7 {
+            costs.append((day: d, cost: zone2Cost(day: d, gymByDay: gymByDay, fights: fights, restDays: restDays)))
+        }
+        costs.sort { a, b in a.cost == b.cost ? a.day < b.day : a.cost < b.cost }
         var picked: [Int] = []
-        for (d, c) in ranked where c < 100 && picked.count < count {
-            if picked.allSatisfy({ circularGap($0, d) >= 2 }) { picked.append(d) }
+        for item in costs where item.cost < 100 && picked.count < count {
+            let farEnough = picked.allSatisfy { circularGap($0, item.day) >= 2 }
+            if farEnough { picked.append(item.day) }
         }
         return Set(picked)
     }

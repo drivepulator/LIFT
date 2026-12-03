@@ -67,7 +67,7 @@ struct LoggerView: View {
             Spacer()
             VStack(spacing: 0) {
                 Text(workout.type.name).font(.caption.weight(.heavy)).foregroundStyle(.secondary)
-                Text(Duration.seconds(workout.elapsed).formatted(.time(pattern: workout.elapsed >= 3600 ? .hourMinuteSecond : .minuteSecond)))
+                Text(clock(workout.elapsed))
                     .font(.headline.monospacedDigit())
             }
             Spacer()
@@ -113,7 +113,7 @@ struct LoggerView: View {
     private var restPanel: some View {
         VStack(spacing: 8) {
             Text("REST").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
-            Text(Duration.seconds(workout.restRemaining).formatted(.time(pattern: .minuteSecond)))
+            Text(clock(TimeInterval(workout.restRemaining)))
                 .font(Theme.number(64))
                 .foregroundStyle(workout.restReadyByHR ? Color.green : Color.primary)
             if workout.restReadyByHR {
@@ -169,6 +169,11 @@ struct LoggerView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    private func clock(_ t: TimeInterval) -> String {
+        let s = max(0, Int(t))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 
     private func summary(_ item: WorkoutItem) -> String {
@@ -273,7 +278,7 @@ struct FinishSheet: View {
             Text("How hard was it overall?").font(.title2.weight(.bold))
             Text("\(Int(rpe))").font(Theme.number(56)).foregroundStyle(Theme.accent)
             Text(label).font(.subheadline).foregroundStyle(.secondary)
-            Slider(value: $rpe, in: 1...10, step: 1) { _ in rated = true }
+            Slider(value: $rpe, in: 1...10, step: 1, onEditingChanged: { _ in rated = true })
             Button("Save workout") { onSave(rated ? rpe : nil) }
                 .buttonStyle(PrimaryButtonStyle())
             Button("Skip rating") { onSave(nil) }.foregroundStyle(.secondary).frame(minHeight: 44)
