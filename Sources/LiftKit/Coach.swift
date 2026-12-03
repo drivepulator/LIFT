@@ -79,7 +79,7 @@ enum Coach {
         if let g = day.gym, !doneTypes.contains(g) {
             candidate = g
         } else {
-            let missed = plan.prefix(wd - 1).compactMap(\.gym).filter { !doneTypes.contains($0) }
+            let missed = plan.filter { Weekday.position($0.weekday) < Weekday.position(wd) }.compactMap(\.gym).filter { !doneTypes.contains($0) }
             if let m = missed.first(where: { !$0.hasLegs || legsAllowedToday() }) {
                 candidate = m
                 light = false

@@ -137,9 +137,8 @@ enum Volume {
     }
 
     static func weekStart(_ date: Date, calendar: Calendar = .current) -> Date {
-        var cal = calendar
-        cal.firstWeekday = 2
-        return cal.dateInterval(of: .weekOfYear, for: date)?.start ?? cal.startOfDay(for: date)
+        // The phone's own first weekday (Sunday in the US, Monday in most of Europe).
+        calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
     }
 
     static func thisWeek(_ sessions: [WorkoutSession], now: Date = Date()) -> [Muscle: Double] {

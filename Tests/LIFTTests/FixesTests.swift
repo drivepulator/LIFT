@@ -81,6 +81,7 @@ final class PlanCoverageTests: XCTestCase {
         let plan = WeekPlanner.plan(p)
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!
+        cal.firstWeekday = 2
         let monday = cal.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 6))!
         let sunday = cal.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 22))!
         let early = Volume.plannedRemaining(plan: plan, profile: p, sessions: [], now: monday, calendar: cal)
@@ -147,5 +148,47 @@ final class FamilyLinkTests: XCTestCase {
         let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
         let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
         XCTAssertEqual(try dec.decode(FamilyFile.self, from: enc.encode(both)), both)
+    }
+}
+
+final class WeekStartTests: XCTestCase {
+    private func calendar(firstWeekday: Int) -> Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        c.firstWeekday = firstWeekday
+        return c
+    }
+
+    func testOrderFollowsThePhone() {
+        let us = calendar(firstWeekday: 1), eu = calendar(firstWeekday: 2)
+        XCTAssertEqual(Weekday.ordered(calendar: us), [7, 1, 2, 3, 4, 5, 6])
+        XCTAssertEqual(Weekday.ordered(calendar: eu), [1, 2, 3, 4, 5, 6, 7])
+        XCTAssertEqual(Weekday.position(7, calendar: us), 0)
+        XCTAssertEqual(Weekday.position(6, calendar: us), 6)
+        XCTAssertEqual(Weekday.position(7, calendar: eu), 6)
+        XCTAssertEqual(Weekday.ordered(calendar: calendar(firstWeekday: 7)).first, 6, "Saturday-first regions work too")
+    }
+
+    func testWeekStartsOnTheRightDay() {
+        let thursday = calendar(firstWeekday: 1).date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 12))!
+        let us = Volume.weekStart(thursday, calendar: calendar(firstWeekday: 1))
+        let eu = Volume.weekStart(thursday, calendar: calendar(firstWeekday: 2))
+        XCTAssertEqual(Weekday.of(us, calendar: calendar(firstWeekday: 1)), 7, "US week starts Sunday")
+        XCTAssertEqual(Weekday.of(eu, calendar: calendar(firstWeekday: 2)), 1, "EU week starts Monday")
+        XCTAssertEqual(eu.timeIntervalSince(us), 86_400, accuracy: 1)
+    }
+
+    func testSundayIsTheStartNotTheEndOfAUSWeek() {
+        var p = Profile()
+        p.gymDays = 3
+        p.fightSessions = [FightSession(weekday: 1, time: .evening, intensity: .hard),
+                           FightSession(weekday: 5, time: .evening, intensity: .sparring)]
+        let plan = WeekPlanner.plan(p)
+        let us = calendar(firstWeekday: 1), eu = calendar(firstWeekday: 2)
+        let sundayMorning = us.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 6))!
+        let all = Volume.plannedRemaining(plan: plan, profile: p, sessions: [], now: sundayMorning, calendar: us)
+        let lastDay = Volume.plannedRemaining(plan: plan, profile: p, sessions: [], now: sundayMorning, calendar: eu)
+        XCTAssertGreaterThan(all.values.reduce(0, +), lastDay.values.reduce(0, +),
+                             "on a Sunday-first phone the whole week is still ahead on Sunday morning")
     }
 }

@@ -129,7 +129,7 @@ struct TodayView: View {
 
     /// FIGHT's week strip: a dot per day, filled when you trained, with what's planned underneath.
     private var weekStrip: some View {
-        let cal: Calendar = { var c = Calendar.current; c.firstWeekday = 2; return c }()
+        let cal = Calendar.current
         let start = Volume.weekStart(Date())
         let days = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
         let week = store.sessions.filter { $0.start >= start }
@@ -143,10 +143,10 @@ struct TodayView: View {
                         .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
                 }
                 HStack(spacing: 0) {
-                    ForEach(Array(days.enumerated()), id: \.offset) { i, day in
+                    ForEach(days, id: \.self) { day in
                         let trained = week.contains { cal.isDate($0.start, inSameDayAs: day) }
                         let today = cal.isDateInToday(day)
-                        let plan = store.plan.first { $0.weekday == i + 1 }
+                        let plan = store.plan.first { $0.weekday == Weekday.of(day, calendar: cal) }
                         VStack(spacing: 6) {
                             Text(day.formatted(.dateTime.weekday(.narrow)))
                                 .font(.caption2.weight(.semibold))

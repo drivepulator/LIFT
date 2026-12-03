@@ -79,6 +79,23 @@ enum Weekday {
     }
 
     static func wrap(_ d: Int) -> Int { ((d - 1) % 7 + 7) % 7 + 1 }
+
+    /// The day this phone's week starts on (1 = Monday … 7 = Sunday). Follows the region and the
+    /// calendar settings, so US phones start on Sunday and most of Europe on Monday.
+    static func first(calendar: Calendar = .current) -> Int {
+        calendar.firstWeekday == 1 ? 7 : calendar.firstWeekday - 1
+    }
+
+    /// The seven days (1 = Monday … 7 = Sunday) in the order this phone shows a week.
+    static func ordered(calendar: Calendar = .current) -> [Int] {
+        let f = first(calendar: calendar)
+        return (0..<7).map { wrap(f + $0) }
+    }
+
+    /// Where a day falls in this phone's week: 0 for the first day … 6 for the last.
+    static func position(_ d: Int, calendar: Calendar = .current) -> Int {
+        ((d - first(calendar: calendar)) % 7 + 7) % 7
+    }
 }
 
 enum WeekPlanner {
@@ -384,7 +401,9 @@ extension Volume {
         let trainedToday = sessions.contains { calendar.isDate($0.start, inSameDayAs: now) }
         var out: [Muscle: Double] = [:]
         for day in plan {
-            guard let type = day.gym, day.weekday > today || (day.weekday == today && !trainedToday) else { continue }
+            let pos = Weekday.position(day.weekday, calendar: calendar)
+            let todayPos = Weekday.position(today, calendar: calendar)
+            guard let type = day.gym, pos > todayPos || (pos == todayPos && !trainedToday) else { continue }
             for item in Templates.build(type, profile: profile, light: day.lightLegs) where item.sets > 0 {
                 guard let ex = item.exercise, ex.kind != .plyo, ex.kind != .cardio else { continue }
                 for m in ex.primary { out[m, default: 0] += Double(item.sets) }

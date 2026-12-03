@@ -67,7 +67,7 @@ enum Demo {
         for week in 0..<6 {
             for day in store.plan where day.gym != nil {
                 guard let type = day.gym,
-                      let date = cal.date(byAdding: .day, value: week * 7 + day.weekday - 1, to: start),
+                      let date = cal.date(byAdding: .day, value: week * 7 + Weekday.position(day.weekday), to: start),
                       let begin = cal.date(bySettingHour: day.gymTime == .evening ? 18 : 7, minute: 30, second: 0, of: date)
                 else { continue }
                 let s = session(type, begin: begin, profile: p, history: sessions, light: day.lightLegs, rng: &rng)

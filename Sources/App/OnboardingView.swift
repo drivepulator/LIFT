@@ -180,12 +180,12 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 16) {
             header("When do you kickbox?", "Tap your training days. LIFT keeps leg work 48 h away from sparring.")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
-                ForEach(1...7, id: \.self) { d in
+                ForEach(Weekday.ordered(), id: \.self) { d in
                     let on = p.fightSession(on: d) != nil
                     Button {
                         if on { p.fightSessions.removeAll { $0.weekday == d } }
                         else { p.fightSessions.append(FightSession(weekday: d, time: .evening, intensity: .hard)) }
-                        p.fightSessions.sort { $0.weekday < $1.weekday }
+                        p.fightSessions.sort { Weekday.position($0.weekday) < Weekday.position($1.weekday) }
                         Haptics.tap()
                     } label: {
                         Text(Weekday.short(d))
@@ -345,7 +345,7 @@ struct WeekPlanList: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            ForEach(plan) { d in
+            ForEach(plan.sorted { Weekday.position($0.weekday) < Weekday.position($1.weekday) }) { d in
                 HStack(alignment: .top, spacing: 12) {
                     Text(Weekday.short(d.weekday))
                         .font(.subheadline.weight(.heavy))

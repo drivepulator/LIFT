@@ -28,7 +28,7 @@ struct YouView: View {
                                 Text("\(p.bodyWeight.wtr) · \(p.age) y · \(p.experience.name.lowercased()) · \(p.gymDays) gym days · \(p.setup.name.lowercased())")
                                     .font(.subheadline).foregroundStyle(.secondary)
                                 Text(p.fightSessions.isEmpty ? "No kickboxing set"
-                                     : "Kickboxing: " + p.fightSessions.map { "\(Weekday.short($0.weekday)) \($0.intensity.name.lowercased())" }.joined(separator: ", "))
+                                     : "Kickboxing: " + p.fightSessions.sorted { Weekday.position($0.weekday) < Weekday.position($1.weekday) }.map { "\(Weekday.short($0.weekday)) \($0.intensity.name.lowercased())" }.joined(separator: ", "))
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
                         }
