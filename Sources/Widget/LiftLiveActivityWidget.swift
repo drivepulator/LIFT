@@ -1,0 +1,97 @@
+import WidgetKit
+import SwiftUI
+import ActivityKit
+
+@main
+struct LiftWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        LiftLiveActivityWidget()
+    }
+}
+
+private let accent = Color(red: 41 / 255.0, green: 121 / 255.0, blue: 255 / 255.0)
+
+/// Log sets from the Lock Screen without unlocking.
+struct LiftLiveActivityWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: LiftActivityAttributes.self) { context in
+            let s = context.state
+            VStack(spacing: 10) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.setLabel.uppercased()).font(.caption2.weight(.heavy)).foregroundStyle(accent)
+                        Text(s.exercise).font(.headline).lineLimit(1)
+                        Text(s.target).font(.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        if s.isResting && s.restEnd > Date() {
+                            Text("REST").font(.caption2.weight(.heavy)).foregroundStyle(.secondary)
+                            Text(timerInterval: Date()...s.restEnd, countsDown: true)
+                                .font(.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90, alignment: .trailing)
+                        } else {
+                            Text(timerInterval: context.attributes.start...Date.distantFuture, countsDown: false)
+                                .font(.headline.monospacedDigit())
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90, alignment: .trailing)
+                        }
+                        if s.bpm > 0 {
+                            Label("\(s.bpm)", systemImage: "heart.fill").font(.caption.weight(.bold)).foregroundStyle(.red)
+                        }
+                    }
+                }
+                if !s.finished { actionButton(s) }
+            }
+            .padding()
+            .activityBackgroundTint(Color.black.opacity(0.85))
+            .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { context in
+            let s = context.state
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    VStack(alignment: .leading) {
+                        Text(s.exercise).font(.headline).lineLimit(1)
+                        Text(s.target).font(.title3.weight(.heavy).monospacedDigit())
+                    }
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if s.isResting && s.restEnd > Date() {
+                        Text(timerInterval: Date()...s.restEnd, countsDown: true)
+                            .font(.title3.weight(.heavy).monospacedDigit())
+                            .frame(width: 70)
+                    } else if s.bpm > 0 {
+                        Label("\(s.bpm)", systemImage: "heart.fill").foregroundStyle(.red)
+                    }
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    if !s.finished { actionButton(s) }
+                }
+            } compactLeading: {
+                Image(systemName: "dumbbell.fill").foregroundStyle(accent)
+            } compactTrailing: {
+                if s.isResting && s.restEnd > Date() {
+                    Text(timerInterval: Date()...s.restEnd, countsDown: true)
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .frame(width: 44)
+                } else {
+                    Text(s.target).font(.caption2.weight(.bold)).lineLimit(1).frame(maxWidth: 70)
+                }
+            } minimal: {
+                Image(systemName: "dumbbell.fill").foregroundStyle(accent)
+            }
+        }
+    }
+
+    /// Always "Done set": logging works mid-rest too, and the widget can't re-render when rest runs out.
+    private func actionButton(_ s: LiftActivityAttributes.ContentState) -> some View {
+        Button(intent: LiftSetIntent(action: "done")) {
+            Label("Done set", systemImage: "checkmark")
+                .font(.subheadline.weight(.bold))
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(accent)
+    }
+}

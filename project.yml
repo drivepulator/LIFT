@@ -1,0 +1,80 @@
+name: LIFT
+options:
+  bundleIdPrefix: com.shon
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "15.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+# No `info:` blocks on purpose (same as FIGHT): XcodeGen would overwrite the
+# committed Info.plist files and drop the Bluetooth/HealthKit/Live Activity keys.
+
+targets:
+  LIFT:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources/App
+      - path: Sources/Shared
+      - path: Sources/LiftKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shon.lift
+        PRODUCT_NAME: LIFT
+        INFOPLIST_FILE: Sources/App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - target: LIFTWidget
+        embed: true
+
+  LIFTWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources/Widget
+      - path: Sources/Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shon.lift.widget
+        PRODUCT_NAME: LIFTWidget
+        INFOPLIST_FILE: Sources/Widget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+  LIFTTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Tests/LIFTTests
+      - path: Sources/LiftKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.shon.lift.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  LIFT:
+    build:
+      targets:
+        LIFT: all
+  LIFTTests:
+    build:
+      targets:
+        LIFTTests: [test]
+    test:
+      config: Debug
+      targets:
+        - LIFTTests

@@ -112,10 +112,10 @@ Levels use **e1RM as a multiple of body weight**. Starting thresholds for men (w
 
 These match the common "bench 1× body weight, squat 1.5×, deadlift 2×" intermediate benchmarks. The **v1 table is a starting point**, to be refined against published percentile data. Strength doesn't scale linearly with body weight (roughly with weight^0.67), so heavier lifters are adjusted slightly upward in their level; this goes in `docs/METHODOLOGY.md` when built.
 
-**Your example:** 50 kg bench at 90 kg = 0.56× → **Beginner**. Next level (Novice) at **67.5 kg**. Screen:
+**Your example:** 50 kg bench at 90 kg = 0.56× → **Beginner**. Next level (Novice) at **≈65 kg** (0.75× scaled for body weight). Screen:
 
 > **Bench press: Beginner** ▓▓▓░░░░░░░ 
-> 50 kg · Novice at 67.5 kg · about 8–12 weeks at your rate
+> 50 kg · Novice at 65 kg · about 12 weeks at your rate
 
 The estimate comes from your own e1RM trend, falling back to typical beginner rates (≈1–2.5 kg per week on upper-body lifts in the first months).
 
