@@ -190,6 +190,9 @@ struct MorningCheck: Codable, Identifiable, Hashable {
     var legsSore: Bool = false
     var restingHR: Int?
     var hrv: Double?
+    /// "rmssd" (60 s strap reading) or "sdnn" (Apple Watch via Health). They're different measures,
+    /// so each is only ever compared with its own history. nil on checks saved before this existed.
+    var hrvMethod: String?
 }
 
 /// A kickboxing session counted for training load (from Apple Health or the schedule).

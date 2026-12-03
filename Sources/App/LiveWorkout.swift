@@ -52,6 +52,9 @@ final class LiveWorkout: ObservableObject {
     private var timer: Timer?
     private var preSetHR: Int?
     private var restStartedAt: Date?
+    /// When rest began and the earliest the heart-rate cue may say "ready".
+    private var restBegan: Date?
+    private var restHRCueAfter: Double = 45
     private weak var monitor: HeartRateMonitor?
     private weak var store: Store?
     private var activity: Activity<LiftActivityAttributes>?
@@ -173,7 +176,7 @@ final class LiveWorkout: ObservableObject {
         }
         if !allDone {
             let rest = warm ? 45 : c.exercise.restSeconds
-            if rest > 0 { startRest(seconds: rest) }
+            if rest > 0 { startRest(seconds: rest, hrCueAfter: warm ? 30 : Rest.earliestHRCue(planned: rest, kind: c.exercise.kind)) }
         } else {
             restEnd = nil
             cancelRestNotification()
@@ -258,8 +261,10 @@ final class LiveWorkout: ObservableObject {
 
     // MARK: Rest and heart rate
 
-    private func startRest(seconds: Int) {
+    private func startRest(seconds: Int, hrCueAfter: Double) {
         restStartedAt = Date()
+        restBegan = restStartedAt
+        restHRCueAfter = hrCueAfter
         restEnd = Date().addingTimeInterval(TimeInterval(seconds))
         restReadyByHR = false
         preSetHR = preSetHR ?? bpm
@@ -288,7 +293,7 @@ final class LiveWorkout: ObservableObject {
                 Haptics.success()
                 updateActivity()
             } else if !restReadyByHR, let base = preSetHR, let b = bpm, b <= base + 8,
-                      now.timeIntervalSince(end.addingTimeInterval(-Double(current?.exercise.restSeconds ?? 90))) > 45 {
+                      let began = restBegan, now.timeIntervalSince(began) >= restHRCueAfter {
                 restReadyByHR = true
             }
         }

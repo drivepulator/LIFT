@@ -28,7 +28,7 @@ final class HealthKitManager: ObservableObject {
 
     func requestAuthorization() async {
         guard isAvailable else { statusMessage = "Apple Health isn't available on this device."; return }
-        let share: Set<HKSampleType> = [HKObjectType.workoutType(), heartRate, restingHR, hrv]
+        let share: Set<HKSampleType> = [HKObjectType.workoutType(), heartRate, restingHR]
         let read: Set<HKObjectType> = [HKObjectType.workoutType(), heartRate, bodyMass, hrv, restingHR, sleep]
         do {
             try await store.requestAuthorization(toShare: share, read: read)
@@ -103,21 +103,12 @@ final class HealthKitManager: ObservableObject {
 
     // MARK: Writing
 
-    /// Saves a strap-measured morning resting HR (and RMSSD as HRV) so FIGHT and Apple Health see it too.
-    /// Apple Health's HRV type is SDNN; a short lying-down RMSSD is close enough to be useful and is tagged as such.
-    func saveMorning(restingHR bpm: Int?, rmssd: Double?, at date: Date) async {
-        guard isAvailable, isAuthorized else { return }
-        var samples: [HKSample] = []
-        let meta: [String: Any] = ["LiftSource": "strap-morning-check"]
-        if let bpm, store.authorizationStatus(for: restingHR) == .sharingAuthorized {
-            samples.append(HKQuantitySample(type: restingHR, quantity: HKQuantity(unit: bpmUnit, doubleValue: Double(bpm)),
-                                            start: date, end: date, metadata: meta))
-        }
-        if let rmssd, store.authorizationStatus(for: hrv) == .sharingAuthorized {
-            var m = meta; m["LiftHRVMethod"] = "RMSSD 60 s"
-            samples.append(HKQuantitySample(type: hrv, quantity: HKQuantity(unit: .secondUnit(with: .milli), doubleValue: rmssd),
-                                            start: date, end: date, metadata: m))
-        }
+    /// Saves a strap-measured morning resting HR so FIGHT and Apple Health see it too.
+    /// HRV isn't written: Apple Health's HRV is SDNN and the strap reading is RMSSD, a different measure.
+    func saveMorning(restingHR bpm: Int?, at date: Date) async {
+        guard isAvailable, isAuthorized, let bpm, store.authorizationStatus(for: restingHR) == .sharingAuthorized else { return }
+        let samples: [HKSample] = [HKQuantitySample(type: restingHR, quantity: HKQuantity(unit: bpmUnit, doubleValue: Double(bpm)),
+                                                    start: date, end: date, metadata: ["LiftSource": "strap-morning-check"])]
         guard !samples.isEmpty else { return }
         do { try await store.save(samples) } catch { statusMessage = "Couldn't save your morning check to Apple Health." }
     }

@@ -356,19 +356,22 @@ enum Templates {
         for slot in all {
             let available = slot.options.filter { ExerciseLibrary.get($0)?.isAvailable(with: gear) == true }
             guard let pick = available.first(where: { !used.contains($0) }), let ex = ExerciseLibrary.get(pick) else { continue }
-            if ex.kind == .plyo && (mode == .easy || mode == .taper || mode == .deload) { continue }
+            if ex.kind == .plyo && (mode == .easy || mode == .deload) { continue }
             used.insert(pick)
 
             var sets = slot.sets
             if sets < 0 {
+                // A taper keeps a little explosive work (half the contacts) so power doesn't fade.
                 let share = Double(profile.experience.plyoContacts) / Double(max(plyoSlots, 1)) / (sets == -2 ? 2 : 1)
+                    * (mode == .taper ? 0.5 : 1)
                 sets = max(1, Int((share / Double(ex.repRange.lowerBound)).rounded()))
             } else {
                 switch mode {
                 case .normal, .push: break
                 case .easy: sets = max(1, sets - 1)
                 case .deload: sets = max(1, Int((Double(sets) * 0.6).rounded()))
-                case .taper: sets = max(1, Int((Double(sets) * 0.7).rounded()))
+                // Taper: about half the volume, same weights (Bosquet 2007: −41–60 % volume, keep intensity).
+                case .taper: sets = max(1, Int((Double(sets) * 0.5).rounded()))
                 }
             }
             out.append(PlannedExercise(exerciseID: pick, sets: sets, alternatives: available.filter { $0 != pick }))

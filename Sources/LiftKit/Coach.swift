@@ -55,11 +55,12 @@ enum Coach {
         let day = plan[wd - 1]
         let fightsByDay = profile.fightsByDay
 
-        // Fight week: no lifting.
-        if let d = daysUntilFight(profile, now: now), d <= 7 {
+        // Last 3 days before a fight: no lifting. Strength holds for weeks, and 3–4 days off
+        // before competing lets fatigue clear (Pritchard 2015).
+        if let d = daysUntilFight(profile, now: now), d <= 3 {
             return TodayAdvice(title: d == 0 ? "Fight day" : "Fight week",
-                               message: d == 0 ? "Go win. LIFT will be here after." : "No lifting this week. Strength holds for 2–3 weeks; stay sharp and rested.",
-                               reasons: ["\(d) days to the fight"])
+                               message: d == 0 ? "Go win. LIFT will be here after." : "No lifting from here. Your strength is banked; stay sharp and rested.",
+                               reasons: ["\(d) day\(d == 1 ? "" : "s") to the fight"])
         }
 
         let week = sessionsThisWeek(sessions, now: now)
@@ -102,7 +103,12 @@ enum Coach {
 
         var mode: SessionMode = .normal
         if let until = profile.deloadUntil, until > now { mode = .deload; reasons.append("Deload week") }
-        else if let d = daysUntilFight(profile, now: now), d <= 21 { mode = .taper; reasons.append("\(d) days to the fight") }
+        else if let d = daysUntilFight(profile, now: now), d <= 14 {
+            // Two-week taper: half the sets, same weights. Legs stay light in the final week.
+            mode = .taper
+            reasons.append("\(d) days to the fight")
+            if d <= 7, candidate?.hasLegs == true { light = true }
+        }
 
         if let c = candidate {
             switch readiness.verdict {
@@ -141,14 +147,14 @@ enum Coach {
 
     // MARK: Deload
 
-    /// Suggest a deload after ~6 training weeks, or earlier when lifts slip and readiness stays low.
+    /// Suggest a lighter week only when lifts slip and recovery is down (no morning checks: slipping lifts alone).
     static func deloadSuggestion(profile: Profile, sessions: [WorkoutSession], recentReadiness: [Int], now: Date = Date()) -> String? {
-        if let until = profile.deloadUntil, until > now.addingTimeInterval(-42 * 86_400) { return nil }
+        // Reactive, not by the calendar: a planned deload every few weeks doesn't add strength
+        // (Coleman 2024), so LIFT only suggests one when lifts slip and recovery is down.
+        if let until = profile.deloadUntil, until > now.addingTimeInterval(-28 * 86_400) { return nil }
         let since = profile.deloadUntil ?? profile.createdAt
         let weeks = Set(sessions.filter { $0.start > since }.map { Volume.weekStart($0.start) }).count
-        if weeks >= 6 {
-            return "You've trained \(weeks) weeks straight. A lighter week now lets fatigue drop so strength shows up."
-        }
+        guard weeks >= 4 else { return nil }
         let main = ["bench", "row", "ohp", "rdl", "hip_thrust", "pull_up"]
         let slipping = main.filter { id in
             let pts = Strength.history(sessions, exerciseID: id, bodyWeight: profile.bodyWeight)
@@ -157,9 +163,12 @@ enum Coach {
             let prevBest = pts.dropLast().suffix(4).map(\.e1RM).max() ?? last
             return last < prevBest * 0.97
         }
-        let avg = recentReadiness.isEmpty ? 100 : recentReadiness.reduce(0, +) / recentReadiness.count
-        if slipping.count >= 2 && avg < 50 {
-            return "Several lifts are going backwards and readiness is low. Take a lighter week."
+        let avg = recentReadiness.count < 3 ? nil : recentReadiness.reduce(0, +) / recentReadiness.count
+        if slipping.count >= 2 && (avg.map { $0 < 55 } ?? true) {
+            return "Two or more lifts are going backwards and recovery is down. A lighter week clears the fatigue."
+        }
+        if let avg, avg < 40 {
+            return "Readiness has been low all week. A lighter week now beats grinding through it."
         }
         return nil
     }

@@ -57,7 +57,8 @@ enum FamilyLink {
                           averageHR: s.averageHR, legs: s.sessionType.hasLegs, load: Load.gymLoad(s, profile: profile))
         }
         let c = check.map { FamilyCheck(date: $0.date, sleepHours: $0.sleepHours, soreness: $0.soreness,
-                                        legsSore: $0.legsSore, restingHR: $0.restingHR, hrv: $0.hrv) }
+                                        legsSore: $0.legsSore, restingHR: $0.restingHR,
+                                        hrv: $0.hrvMethod == "rmssd" ? $0.hrv : nil) }
         return FamilyEntry(app: lift, updated: now, readiness: readiness, check: c,
                            fightDate: profile.fightDate, sessions: recent)
     }
@@ -90,6 +91,7 @@ enum FamilyLink {
         m.legsSore = c.legsSore ?? false
         m.restingHR = c.restingHR
         m.hrv = c.hrv
+        m.hrvMethod = c.hrv == nil ? nil : "rmssd"
         return m
     }
 

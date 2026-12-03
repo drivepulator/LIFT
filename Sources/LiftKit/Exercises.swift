@@ -239,3 +239,13 @@ enum ExerciseLibrary {
                  standard: standard, restSeconds: rest, unit: unit, startWeight: start, cue: cue)
     }
 }
+
+/// Rest between sets. Heavy compound lifts need 2–3 minutes to keep reps and strength gains up
+/// (Schoenfeld 2016; de Salles 2009); single-joint and core work recover in about a minute.
+enum Rest {
+    /// The earliest point (seconds into rest) a heart-rate "you're recovered" cue may show.
+    /// Heart rate settles well before the muscles do, so for compounds it never fires before 2 minutes.
+    static func earliestHRCue(planned: Int, kind: ExerciseKind) -> Double {
+        kind == .compound ? max(120, 0.8 * Double(planned)) : 45
+    }
+}

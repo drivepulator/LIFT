@@ -167,18 +167,24 @@ struct Readiness: Hashable {
         if let form {
             parts.append((Part(name: "Training form", value: String(format: "%+.0f", form), rating: lin(form, -30, 10)), 0.30))
         }
-        let past = history.filter { $0.id != check?.id }.suffix(14)
-        if let hrv = check?.hrv {
-            let vals: [Double] = past.compactMap(\.hrv).map { Foundation.log($0) }
-            if vals.count >= 3 {
-                let mean = vals.reduce(0, +) / Double(vals.count)
-                let sd = max(0.05, sqrt(vals.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(vals.count)))
-                let z = (log(hrv) - mean) / sd
-                parts.append((Part(name: "HRV", value: "\(Int(hrv)) ms", rating: lin(z, -2, 0.5)), 0.20))
+        let past = history.filter { $0.id != check?.id }.sorted { $0.date < $1.date }
+        if let hrv = check?.hrv, let c = check {
+            // HRV: the 7-day rolling average of ln(HRV) against your own 60-day normal, as used with
+            // athletes (Plews 2012, 2013). One morning alone is too noisy to act on.
+            let same = past.filter { $0.hrvMethod == c.hrvMethod && $0.hrv != nil && $0.date > c.date.addingTimeInterval(-60 * 86_400) }
+            let baseline = same.compactMap(\.hrv).map { Foundation.log($0) }
+            let week = same.filter { $0.date > c.date.addingTimeInterval(-6.5 * 86_400) }.compactMap(\.hrv).map { Foundation.log($0) }
+                + [Foundation.log(hrv)]
+            if baseline.count >= 5 {
+                let mean = baseline.reduce(0, +) / Double(baseline.count)
+                let sd = max(0.05, sqrt(baseline.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(baseline.count)))
+                let rolling = week.reduce(0, +) / Double(week.count)
+                let z = (rolling - mean) / sd
+                parts.append((Part(name: "HRV", value: "\(Int(hrv)) ms", rating: lin(z, -1.5, 0.5)), 0.20))
             }
         }
         if let rhr = check?.restingHR {
-            let vals = past.compactMap(\.restingHR)
+            let vals = past.suffix(30).compactMap(\.restingHR)
             if vals.count >= 3 {
                 let base = Double(vals.reduce(0, +)) / Double(vals.count)
                 let diff = Double(rhr) - base

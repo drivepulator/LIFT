@@ -20,7 +20,7 @@ struct TodayView: View {
                     }
                     weekStrip.id("week")
                     if let profile = store.profile,
-                       let deload = Coach.deloadSuggestion(profile: profile, sessions: store.sessions, recentReadiness: []) {
+                       let deload = Coach.deloadSuggestion(profile: profile, sessions: store.sessions, recentReadiness: store.recentReadiness) {
                         deloadCard(deload, profile)
                     }
                     if let d = store.profile?.fightDate, d > Date() { fightCard(d) }
@@ -288,7 +288,7 @@ struct MorningCheckView: View {
                         store.saveCheck(check)
                         if measuredHere {
                             let c = check
-                            Task { await health.saveMorning(restingHR: c.restingHR, rmssd: c.hrv, at: c.date) }
+                            Task { await health.saveMorning(restingHR: c.restingHR, at: c.date) }
                         }
                         Haptics.success()
                         dismiss()
@@ -301,7 +301,7 @@ struct MorningCheckView: View {
                 if health.isAuthorized {
                     if check.sleepHours == nil, let s = await health.lastNightSleep() { sleep = (s * 2).rounded() / 2 }
                     let v = await health.morningVitals()
-                    if check.hrv == nil { check.hrv = v.hrv }
+                    if check.hrv == nil, let h = v.hrv { check.hrv = h; check.hrvMethod = "sdnn" }
                     if check.restingHR == nil { check.restingHR = v.restingHR }
                 }
             }
@@ -325,7 +325,7 @@ struct MorningCheckView: View {
             }
             measuring = false
             let n = min(monitor.rr.count, monitor.rrCount - startCount)
-            if let v = HRV.rmssd(Array(monitor.rr.suffix(n))) { check.hrv = v }
+            if let v = HRV.rmssd(Array(monitor.rr.suffix(n))) { check.hrv = v; check.hrvMethod = "rmssd" }
             if !hrs.isEmpty { check.restingHR = hrs.sorted()[hrs.count / 4] }
             measuredHere = true
             Haptics.success()

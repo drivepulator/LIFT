@@ -137,6 +137,18 @@ final class Store: ObservableObject {
                                  hoursSinceHard: Coach.hoursSinceHard(sessions: sessions, fights: fights, now: Date()))
     }
 
+    /// Readiness on each morning check of the last week, for the deload check.
+    var recentReadiness: [Int] {
+        let cal = Calendar.current
+        let days = loadDays
+        let from = Date().addingTimeInterval(-7 * 86_400)
+        return checks.filter { $0.date >= from }.map { c in
+            let form = days.last { cal.isDate($0.date, inSameDayAs: c.date) }?.form
+            return Readiness.compute(form: form, check: c, history: checks.filter { $0.date < c.date },
+                                     hoursSinceHard: nil).score
+        }
+    }
+
     var advice: TodayAdvice {
         guard let profile else { return TodayAdvice(title: "", message: "") }
         return Coach.today(profile: profile, plan: plan, sessions: sessions, fights: fights,
