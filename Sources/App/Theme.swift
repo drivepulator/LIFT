@@ -54,10 +54,10 @@ struct PrimaryButtonStyle: ButtonStyle {
     var tint: Color = Theme.accent
 
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration, tint: tint)
+        StyledLabel(configuration: configuration, tint: tint)
     }
 
-    private struct Body: View {
+    private struct StyledLabel: View {
         let configuration: ButtonStyleConfiguration
         let tint: Color
         @Environment(\.isEnabled) private var isEnabled
