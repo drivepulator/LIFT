@@ -39,6 +39,7 @@ struct BodyMapView: View {
             .frame(maxHeight: 240)
             Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity)
     }
 
     private func shape(_ r: Region) -> AnyShape {
