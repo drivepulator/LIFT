@@ -6,40 +6,45 @@ struct TodayView: View {
     let start: (SessionType, SessionMode, Bool) -> Void
 
     @State private var showCheck = false
-    @State private var showStrap = false
     @State private var showPicker = false
+    @State private var showWeek = false
+    @State private var viewing: WorkoutSession?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    let advice = store.advice
-                    let readiness = store.readiness
-                    coachCard(advice, readiness)
-                    readinessCard(readiness).id("readiness")
+                    coachCard(store.advice, store.readiness)
+                    if monitor.isConnected {
+                        LiveZoneBand(bpm: monitor.bpm, maxHR: store.profile?.maxHR ?? 190, average: 0, maximum: 0, showStats: false)
+                    }
+                    weekStrip.id("week")
                     if let profile = store.profile,
                        let deload = Coach.deloadSuggestion(profile: profile, sessions: store.sessions, recentReadiness: []) {
                         deloadCard(deload, profile)
                     }
-                    strapRow
-                    VStack(spacing: 8) {
-                        SectionTitle("This week")
-                        WeekPlanList(plan: store.plan, today: Weekday.of(Date()))
+                    if let d = store.profile?.fightDate, d > Date() { fightCard(d) }
+                    if let last = store.sessions.last {
+                        Button { viewing = last } label: {
+                            SessionRow(session: last, title: "Last session · " + SessionRow.when(last.start))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .id("week")
                 }
                 .padding(16)
             }
             .demoScroll()
             .background(Theme.canvas.ignoresSafeArea())
-            .navigationTitle(greeting)
+            .navigationTitle("Today")
+            .familyToolbar(demoStrap: true)
             .task {
                 if Demo.at("check") { showCheck = true }
-                if Demo.at("strap") { showStrap = true }
                 if Demo.at("picker") { showPicker = true }
+                if Demo.at("today") && Demo.anchor == "plan" { showWeek = true }
             }
             .sheet(isPresented: $showCheck) { MorningCheckView() }
-            .sheet(isPresented: $showStrap) { StrapView() }
+            .sheet(item: $viewing) { ReviewView(session: $0) }
+            .sheet(isPresented: $showWeek) { weekSheet }
             .confirmationDialog("Pick a session", isPresented: $showPicker, titleVisibility: .visible) {
                 ForEach(SessionType.rotation(gymDays: store.profile?.gymDays ?? 3) + [.zone2]) { t in
                     Button(t.name) { start(t, .normal, false) }
@@ -48,35 +53,39 @@ struct TodayView: View {
         }
     }
 
-    private var greeting: String {
-        let name = store.profile?.name ?? ""
-        return name.isEmpty ? "Today" : "Hey \(name)"
-    }
-
     // MARK: Cards
 
     private func coachCard(_ a: TodayAdvice, _ r: Readiness) -> some View {
-        Card {
-            HStack {
-                Text("COACH").font(.caption.weight(.heavy)).foregroundStyle(Theme.accent)
-                Spacer()
-                if a.mode != .normal {
-                    Text(a.mode.label).font(.caption.weight(.bold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Theme.raised, in: Capsule())
-                }
-            }
-            Text(a.title).font(.title.weight(.bold))
-            Text(a.message).font(.body).foregroundStyle(.secondary)
-            if !a.reasons.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack {
-                        ForEach(a.reasons.filter { !$0.isEmpty }, id: \.self) { reason in
-                            Text(reason).font(.caption.weight(.semibold))
-                                .padding(.horizontal, 10).padding(.vertical, 5)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("COACH").font(.caption.weight(.heavy)).foregroundStyle(Theme.accent)
+                        if a.mode != .normal {
+                            Text(a.mode.label).font(.caption.weight(.bold))
+                                .padding(.horizontal, 8).padding(.vertical, 3)
                                 .background(Theme.raised, in: Capsule())
                         }
                     }
+                    Text(a.title).font(.title2.weight(.bold))
+                }
+                Spacer()
+                readinessRing(r)
+            }
+            Text(a.message).font(.subheadline).foregroundStyle(.secondary)
+            if store.todayCheck == nil {
+                Button { showCheck = true } label: {
+                    Label("Take your 10-second morning check", systemImage: "heart.text.square")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .tint(.pink)
+            }
+            if let reason = a.reasons.first(where: { !$0.isEmpty }) {
+                Label {
+                    Text(reason).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "lightbulb.fill").foregroundStyle(.yellow)
                 }
             }
             if let s = a.session {
@@ -88,7 +97,7 @@ struct TodayView: View {
                 Button {
                     start(s, a.mode, a.light)
                 } label: {
-                    Label("Start \(s == .zone2 ? "cardio" : "workout")", systemImage: "play.fill")
+                    Label("Start \(s == .zone2 ? "cardio" : s.name.lowercased())", systemImage: "play.fill")
                 }
                 .buttonStyle(PrimaryButtonStyle())
             }
@@ -96,32 +105,105 @@ struct TodayView: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
+        .card()
     }
 
-    private func readinessCard(_ r: Readiness) -> some View {
+    private func readinessRing(_ r: Readiness) -> some View {
         Button { showCheck = true } label: {
-            Card {
-                HStack(spacing: 16) {
-                    ZStack {
-                        Circle().stroke(Theme.raised, lineWidth: 8)
-                        Circle().trim(from: 0, to: CGFloat(r.score) / 100)
-                            .stroke(Theme.color(r.verdict), style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                        Text("\(r.score)").font(Theme.number(24))
-                    }
-                    .frame(width: 70, height: 70)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Readiness").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
-                        Text(r.verdict.title).font(.title3.weight(.bold)).foregroundStyle(Theme.color(r.verdict))
-                        Text(store.todayCheck == nil ? "Tap for a 10-second morning check" : r.parts.map(\.name).joined(separator: " · "))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+            VStack(spacing: 4) {
+                ZStack {
+                    Circle().stroke(Theme.raised, lineWidth: 6)
+                    Circle().trim(from: 0, to: CGFloat(r.score) / 100)
+                        .stroke(Theme.color(r.verdict), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Text("\(r.score)").font(Theme.number(18))
                 }
+                .frame(width: 52, height: 52)
+                Text(r.verdict.title).font(.caption2.weight(.bold)).foregroundStyle(Theme.color(r.verdict))
             }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Readiness \(r.score), \(r.verdict.title)")
+        .id("readiness")
+    }
+
+    /// FIGHT's week strip: a dot per day, filled when you trained, with what's planned underneath.
+    private var weekStrip: some View {
+        let cal: Calendar = { var c = Calendar.current; c.firstWeekday = 2; return c }()
+        let start = Volume.weekStart(Date())
+        let days = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+        let week = store.sessions.filter { $0.start >= start }
+        let minutes = Int(week.reduce(0) { $0 + $1.minutes })
+        return Button { showWeek = true } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("This week").font(.headline)
+                    Spacer()
+                    Text("\(week.count) session\(week.count == 1 ? "" : "s") · \(minutes) min")
+                        .font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                }
+                HStack(spacing: 0) {
+                    ForEach(Array(days.enumerated()), id: \.offset) { i, day in
+                        let trained = week.contains { cal.isDate($0.start, inSameDayAs: day) }
+                        let today = cal.isDateInToday(day)
+                        let plan = store.plan.first { $0.weekday == i + 1 }
+                        VStack(spacing: 6) {
+                            Text(day.formatted(.dateTime.weekday(.narrow)))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(today ? Theme.accent : .secondary)
+                            Circle()
+                                .fill(trained ? Theme.accent : Color.secondary.opacity(0.18))
+                                .overlay(Circle().strokeBorder(today && !trained ? Theme.accent : .clear, lineWidth: 2))
+                                .frame(width: 24, height: 24)
+                            HStack(spacing: 1) {
+                                if plan?.gym != nil {
+                                    Image(systemName: "dumbbell.fill").foregroundStyle(Theme.accent.opacity(0.8))
+                                }
+                                if plan?.fight != nil {
+                                    Image(systemName: "figure.kickboxing").foregroundStyle(.orange)
+                                }
+                            }
+                            .font(.system(size: 9, weight: .bold))
+                            .frame(height: 11)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("This week: \(week.count) sessions, \(minutes) minutes")
+        .accessibilityHint("Opens your week plan")
+    }
+
+    private var weekSheet: some View {
+        NavigationStack {
+            ScrollView {
+                WeekPlanList(plan: store.plan, today: Weekday.of(Date())).padding(16)
+            }
+            .background(Theme.canvas.ignoresSafeArea())
+            .navigationTitle("This week")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showWeek = false } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func fightCard(_ date: Date) -> some View {
+        let days = Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: Date()),
+                                                   to: Calendar.current.startOfDay(for: date)).day ?? 0
+        return HStack(spacing: 12) {
+            Image(systemName: "figure.kickboxing").font(.title3).foregroundStyle(.orange).frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Fight night").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("\(days) day\(days == 1 ? "" : "s") to go").font(.headline)
+                Text(days <= 10 ? "Gym is tapering: lighter, fewer sets." : "The gym tapers in the last 10 days.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .card()
     }
 
     private func deloadCard(_ text: String, _ profile: Profile) -> some View {
@@ -137,26 +219,6 @@ struct TodayView: View {
         }
     }
 
-    private var strapRow: some View {
-        Button { showStrap = true } label: {
-            HStack {
-                Image(systemName: "heart.fill").foregroundStyle(monitor.isConnected ? Color.red : Color.secondary)
-                if monitor.isConnected {
-                    Text(monitor.deviceName ?? "Strap").font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text(monitor.bpm > 0 ? "\(monitor.bpm) bpm" : "--").font(.subheadline.monospacedDigit())
-                } else {
-                    Text("Connect heart-rate strap").font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text("Optional").font(.caption).foregroundStyle(.secondary)
-                }
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(14)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
-        }
-        .buttonStyle(.plain)
-    }
 }
 
 // MARK: - Morning check

@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// LIFT's design system. Same structure as FIGHT (dark-first surfaces, one accent,
-/// big rounded numbers); LIFT's accent is electric blue where FIGHT's is red.
+/// LIFT's design system: FIGHT's, with one change. The accent is electric blue where FIGHT's is red.
+/// Surfaces, radii, button sizes and fonts match FIGHT exactly; the shared components are in FamilyStyle.swift.
 enum Theme {
     static let accent = Color(red: 41 / 255.0, green: 121 / 255.0, blue: 255 / 255.0)
 
@@ -18,7 +18,7 @@ enum Theme {
     })
     static let raised = Color(uiColor: UIColor { t in
         t.userInterfaceStyle == .dark
-            ? UIColor(red: 42 / 255.0, green: 42 / 255.0, blue: 42 / 255.0, alpha: 1)
+            ? UIColor(red: 38 / 255.0, green: 38 / 255.0, blue: 38 / 255.0, alpha: 1)
             : .tertiarySystemGroupedBackground
     })
 
@@ -49,7 +49,7 @@ enum Theme {
     }
 }
 
-/// The one main action on a screen: full width, accent, 56 pt tall.
+/// The one main action on a screen: full width, accent, at least 52 pt tall (same as FIGHT).
 struct PrimaryButtonStyle: ButtonStyle {
     var tint: Color = Theme.accent
 
@@ -66,12 +66,13 @@ struct PrimaryButtonStyle: ButtonStyle {
             configuration.label
                 .font(.headline)
                 .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 56)
+                .frame(maxWidth: .infinity, minHeight: 52)
                 .background(tint.opacity(configuration.isPressed ? 0.8 : 1),
-                            in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .opacity(isEnabled ? 1 : 0.45)
+                            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .opacity(isEnabled ? 1 : 0.5)
                 .scaleEffect(configuration.isPressed ? 0.98 : 1)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .contentShape(Rectangle())
         }
     }
 }
@@ -139,7 +140,7 @@ struct ChoiceRow: View {
     }
 }
 
-/// Tucks advanced content away (FIGHT's AdvancedSection pattern).
+/// Tucks advanced content away. Same look as FIGHT's AdvancedSection.
 struct MoreSection<Content: View>: View {
     let title: String
     @AppStorage private var open: Bool
@@ -154,20 +155,25 @@ struct MoreSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { open.toggle() }
+                withAnimation(.easeInOut(duration: 0.25)) { open.toggle() }
             } label: {
-                HStack {
-                    Text(title).font(.subheadline.weight(.semibold))
+                HStack(spacing: 10) {
+                    Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary)
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                     Spacer()
                     Image(systemName: "chevron.down")
                         .font(.caption.weight(.bold))
-                        .rotationEffect(.degrees(open ? 180 : 0))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(open ? 0 : -90))
                 }
-                .foregroundStyle(.secondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 14))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if open { content }
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open { content.transition(.opacity.combined(with: .move(edge: .top))) }
         }
     }
 }

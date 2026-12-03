@@ -63,9 +63,12 @@ jobs:
           for i in 0 1 2 3 4 5 6 7 8; do shoot "onboarding:$i" 4; done
           shoot today
           shoot today:week
+          shoot today:plan
+          shoot start
           shoot check
           shoot strap
           shoot picker
+          shoot logger:ready
           shoot logger
           shoot logger:rest
           shoot logger:effort
@@ -81,7 +84,7 @@ jobs:
           shoot lift:bench
           shoot lift:rdl
           shoot you
-          shoot you:history
+          shoot sessions
           shoot you:training
           shoot you:connections
           shoot part:quads

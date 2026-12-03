@@ -3,11 +3,40 @@ import Charts
 
 struct ProgressTab: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var nav: AppNav
     @State private var path: [String] = Demo.at("lift") ? [Demo.anchor ?? "bench"] : []
     @State private var selectedPart: Muscle? = Demo.at("part") ? Muscle(rawValue: Demo.anchor ?? "") : nil
 
     var body: some View {
         NavigationStack(path: $path) {
+            ZStack {
+                SessionsList()
+                    .opacity(nav.progressSegment == .sessions ? 1 : 0)
+                    .allowsHitTesting(nav.progressSegment == .sessions)
+                    .accessibilityHidden(nav.progressSegment != .sessions)
+                trends
+                    .opacity(nav.progressSegment == .trends ? 1 : 0)
+                    .allowsHitTesting(nav.progressSegment == .trends)
+                    .accessibilityHidden(nav.progressSegment != .trends)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Picker("Show", selection: $nav.progressSegment) {
+                    Text("Sessions").tag(AppNav.ProgressSegment.sessions)
+                    Text("Trends").tag(AppNav.ProgressSegment.trends)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(.bar)
+            }
+            .background(Theme.canvas.ignoresSafeArea())
+            .navigationTitle("Progress")
+            .familyToolbar()
+            .navigationDestination(for: String.self) { id in LiftDetailView(exerciseID: id) }
+        }
+    }
+
+    private var trends: some View {
             ScrollView {
                 VStack(spacing: 16) {
                     if let p = store.profile {
@@ -23,10 +52,6 @@ struct ProgressTab: View {
                 .padding(16)
             }
             .demoScroll()
-            .background(Theme.canvas.ignoresSafeArea())
-            .navigationTitle("Progress")
-            .navigationDestination(for: String.self) { id in LiftDetailView(exerciseID: id) }
-        }
     }
 
     // MARK: Weekly review
@@ -363,5 +388,81 @@ struct LiftDetailView: View {
             .chartYScale(domain: 0...maxY)
             .frame(height: 220)
         }
+    }
+}
+
+/// Every session, newest first, as cards (FIGHT's Record › Sessions).
+struct SessionsList: View {
+    @EnvironmentObject private var store: Store
+    @State private var viewing: WorkoutSession?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if store.sessions.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "dumbbell").font(.largeTitle).foregroundStyle(.secondary)
+                        Text("No workouts yet").font(.headline)
+                        Text("Tap the blue Start button to log your first one.").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 60)
+                }
+                ForEach(store.sessions.reversed()) { s in
+                    Button { viewing = s } label: { SessionRow(session: s) }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Delete", systemImage: "trash", role: .destructive) { store.delete(s) }
+                        }
+                }
+            }
+            .padding(16)
+        }
+        .sheet(item: $viewing) { ReviewView(session: $0) }
+    }
+}
+
+/// One session as a card: when, what, and the key numbers (same layout as FIGHT's LastSessionCard).
+struct SessionRow: View {
+    let session: WorkoutSession
+    var title: String? = nil
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: session.sessionType.symbol)
+                .font(.title3)
+                .foregroundStyle(Theme.accent)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title ?? Self.when(session.start))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text(session.sessionType.name).font(.headline).lineLimit(1)
+                Text(Self.detail(session))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.tertiary)
+        }
+        .card()
+    }
+
+    static func when(_ date: Date) -> String {
+        let cal = Calendar.current
+        if cal.isDateInToday(date) { return "Today" }
+        if cal.isDateInYesterday(date) { return "Yesterday" }
+        return date.formatted(.dateTime.weekday(.wide).day().month())
+    }
+
+    static func detail(_ s: WorkoutSession) -> String {
+        var parts = ["\(Int(s.minutes)) min", "\(s.workSets.count) sets"]
+        let tonnage = s.workSets.reduce(0.0) { $0 + $1.weight * Double($1.reps) }
+        if tonnage > 0 { parts.append(Units.current.text(tonnage, decimals: false)) }
+        if let avg = s.averageHR { parts.append("avg \(avg) bpm") }
+        return parts.joined(separator: " · ")
     }
 }

@@ -10,12 +10,18 @@ struct LoggerView: View {
     @State private var showEnd = false
     @State private var showSwap = false
     @State private var showCue = false
+    /// FIGHT's "Gloves on" countdown, LIFT style. Skipped for a restored workout and in screenshots.
+    @State private var getReady: Int? = nil
 
     var body: some View {
         VStack(spacing: 0) {
             topBar
             ScrollView {
                 VStack(spacing: 18) {
+                    if let bpm = workout.bpm {
+                        LiveZoneBand(bpm: bpm, maxHR: store.profile?.maxHR ?? 190,
+                                     average: hrStats.avg, maximum: hrStats.max, compact: true)
+                    }
                     if let c = workout.current {
                         header(c)
                         if workout.isResting { restPanel }
@@ -33,7 +39,18 @@ struct LoggerView: View {
         }
         .background(Theme.canvas.ignoresSafeArea())
         .overlay { if let i = workout.effortPrompt { effortOverlay(i) } }
-        .task { if Demo.at("logger") && Demo.anchor == "finish" { showFinish = true } }
+        .overlay { if let left = getReady { getReadyView(left) } }
+        .task {
+            if Demo.at("logger") && Demo.anchor == "finish" { showFinish = true }
+            if Demo.at("logger") && Demo.anchor == "ready" { getReady = 3; return }
+            guard !Demo.isActive, workout.items.allSatisfy({ $0.done.isEmpty }) else { return }
+            getReady = 3
+            while let left = getReady, left > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                guard getReady != nil else { return }
+                getReady = left - 1 > 0 ? left - 1 : nil
+            }
+        }
         .sheet(isPresented: $showFinish) {
             FinishSheet { rpe in
                 showFinish = false
@@ -73,11 +90,7 @@ struct LoggerView: View {
                     .font(.headline.monospacedDigit())
             }
             Spacer()
-            HStack(spacing: 4) {
-                Image(systemName: "heart.fill").foregroundStyle(workout.bpm == nil ? Color.secondary : Color.red)
-                Text(workout.bpm.map { "\($0)" } ?? "--").font(.headline.monospacedDigit())
-            }
-            .frame(minWidth: 60, alignment: .trailing)
+            Color.clear.frame(width: 44, height: 44)
         }
         .padding(.horizontal, 12)
     }
@@ -188,8 +201,7 @@ struct LoggerView: View {
     private var bottomButton: some View {
         VStack {
             if workout.allDone {
-                Button { showFinish = true } label: { Label("Finish workout", systemImage: "flag.checkered") }
-                    .buttonStyle(PrimaryButtonStyle(tint: .green))
+                HoldToEndButton(title: "Hold to finish", tint: .green) { showFinish = true }
             } else {
                 Button { workout.doneSet() } label: { Label("Done set", systemImage: "checkmark") }
                     .buttonStyle(PrimaryButtonStyle())
@@ -197,6 +209,55 @@ struct LoggerView: View {
         }
         .padding(16)
         .background(Theme.canvas)
+    }
+
+    private var hrStats: (avg: Int, max: Int) {
+        let v = workout.hr.map(\.bpm).filter { $0 > 0 }
+        guard !v.isEmpty else { return (0, 0) }
+        return (v.reduce(0, +) / v.count, v.max() ?? 0)
+    }
+
+    /// "Chalk up. Brace." A short countdown before the first set, like FIGHT's before the first bell.
+    private func getReadyView(_ left: Int) -> some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 12) {
+                Spacer()
+                Text("Chalk up. Brace.").font(.title2.weight(.bold))
+                Text("\(left)")
+                    .font(Theme.number(160))
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(.default, value: left)
+                Text(workout.type.name).font(.headline).foregroundStyle(.secondary)
+                if let first = workout.current?.exercise.name {
+                    Text("First up: \(first)").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+            VStack(spacing: 10) {
+                Button { getReady = nil } label: {
+                    VStack(spacing: 8) {
+                        Image(systemName: "play.fill").font(.system(size: 30, weight: .bold))
+                        Text("Start now").font(.title3.weight(.bold))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 120)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                Button("Cancel") {
+                    getReady = nil
+                    workout.discard()
+                    onClose(nil)
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 48)
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 8)
+        }
+        .background(Theme.canvas.ignoresSafeArea())
+        .sensoryFeedback(.impact(weight: .light), trigger: left)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Starting in \(left) seconds")
     }
 
     private func effortOverlay(_ i: Int) -> some View {

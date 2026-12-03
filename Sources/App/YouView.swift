@@ -6,7 +6,7 @@ struct YouView: View {
     @EnvironmentObject private var monitor: HeartRateMonitor
     @State private var editing = false
     @State private var showStrap = false
-    @State private var viewing: WorkoutSession?
+    @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var path: [String] = Demo.at("method") ? ["method"] : []
 
@@ -101,31 +101,6 @@ struct YouView: View {
                 } header: { Text("Connections").id("connections") }
 
                 Section {
-                    if store.sessions.isEmpty {
-                        Text("No workouts yet.").foregroundStyle(.secondary)
-                    }
-                    ForEach(store.sessions.reversed()) { s in
-                        Button { viewing = s } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(s.sessionType.name).font(.headline)
-                                    Text(s.start.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text("\(s.workSets.count) sets · \(Int(s.minutes)) min").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                    }
-                    .onDelete { idx in
-                        let list = Array(store.sessions.reversed())
-                        for i in idx { store.delete(list[i]) }
-                    }
-                } header: {
-                    Text("History").id("history")
-                }
-
-                Section {
                     NavigationLink("How LIFT works", value: "method")
                     Button("Reset all data", role: .destructive) { confirmReset = true }
                 } footer: {
@@ -133,13 +108,16 @@ struct YouView: View {
                 }
             }
             .demoScroll()
+            .scrollContentBackground(.hidden)
+            .background(Theme.canvas.ignoresSafeArea())
             .navigationTitle("You")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(for: String.self) { _ in MethodView() }
             .fullScreenCover(isPresented: $editing) {
                 OnboardingView(editing: store.profile) { editing = false }
             }
             .sheet(isPresented: $showStrap) { StrapView() }
-            .sheet(item: $viewing) { ReviewView(session: $0) }
             .confirmationDialog("Delete every workout and your profile?", isPresented: $confirmReset, titleVisibility: .visible) {
                 Button("Delete everything", role: .destructive) { store.resetAll() }
             }

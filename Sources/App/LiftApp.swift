@@ -35,18 +35,29 @@ struct RootView: View {
     @EnvironmentObject private var monitor: HeartRateMonitor
     @EnvironmentObject private var health: HealthKitManager
     @Environment(\.scenePhase) private var phase
-    @State private var tab = 0
+    @StateObject private var nav = AppNav()
     @State private var live: LiveWorkout?
     @State private var finished: WorkoutSession?
 
     var body: some View {
         Group {
             if store.isSetUp {
-                TabView(selection: $tab) {
-                    TodayView(start: start).tabItem { Label("Today", systemImage: "bolt.fill") }.tag(0)
-                    ProgressTab().tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }.tag(1)
-                    YouView().tabItem { Label("You", systemImage: "person.fill") }.tag(2)
+                // Both screens stay alive, so switching never loses your place (same as FIGHT).
+                ZStack {
+                    TodayView(start: start)
+                        .opacity(nav.tab == .today ? 1 : 0)
+                        .allowsHitTesting(nav.tab == .today)
+                        .accessibilityHidden(nav.tab != .today)
+                    ProgressTab()
+                        .opacity(nav.tab == .progress ? 1 : 0)
+                        .allowsHitTesting(nav.tab == .progress)
+                        .accessibilityHidden(nav.tab != .progress)
                 }
+                .contentMargins(.bottom, LiftTabBar.height + 16, for: .scrollContent)
+                .contentMargins(.bottom, LiftTabBar.height, for: .scrollIndicators)
+                .overlay(alignment: .bottom) { LiftTabBar() }
+                .sheet(isPresented: $nav.showingYou) { YouView() }
+                .sheet(isPresented: $nav.showingStart) { StartSheet(start: start) }
             } else {
                 OnboardingView()
             }
@@ -74,6 +85,7 @@ struct RootView: View {
             if p == .active { Task { await refreshHealth() } }
         }
         .background(Theme.canvas.ignoresSafeArea())
+        .environmentObject(nav)
     }
 
     /// Screenshot mode: open the requested screen with a strap "connected".
@@ -81,8 +93,10 @@ struct RootView: View {
         guard store.isSetUp else { return }
         monitor.simulate(bpm: 128, name: "Polar H10")
         switch Demo.screen {
-        case "progress", "lift", "part": tab = 1
-        case "you", "method": tab = 2
+        case "progress", "lift", "part": nav.tab = .progress
+        case "sessions": nav.tab = .progress; nav.progressSegment = .sessions
+        case "you", "method": nav.showingYou = true
+        case "start": nav.showingStart = true
         case "logger":
             guard let p = store.profile else { return }
             let a = store.advice
@@ -92,7 +106,7 @@ struct RootView: View {
             Demo.prepare(w)
             live = w
         case "review": finished = store.sessions.last
-        default: tab = 0
+        default: nav.tab = .today
         }
     }
 
