@@ -1,7 +1,8 @@
 import Foundation
 
 /// The shared file the family apps (FIGHT, LIFT) read and write in their common App Group.
-/// Each app owns one entry and only ever rewrites its own. Apple Health stays the fallback
+/// Each app owns one entry and only ever rewrites its own. FIGHT has the same format in its
+/// FamilyLink.swift; keep the two in step. Apple Health stays the fallback
 /// when the group isn't available (for example, a build signed without the App Group).
 struct FamilyFile: Codable, Hashable {
     var version = 1
@@ -37,6 +38,8 @@ struct FamilySession: Codable, Hashable {
     var averageHR: Int?
     /// Legs were trained hard (gym leg day, sparring).
     var legs: Bool
+    /// Training load in the shared TRIMP / session-RPE units, when the app worked it out.
+    var load: Double?
 }
 
 enum FamilyLink {
@@ -51,7 +54,7 @@ enum FamilyLink {
         let from = now.addingTimeInterval(-28 * 86_400)
         let recent = sessions.filter { $0.start >= from }.map { s in
             FamilySession(date: s.start, minutes: s.minutes, kind: .gym, rpe: s.rpe ?? Load.defaultRPE(s),
-                          averageHR: s.averageHR, legs: s.sessionType.hasLegs)
+                          averageHR: s.averageHR, legs: s.sessionType.hasLegs, load: Load.gymLoad(s, profile: profile))
         }
         let c = check.map { FamilyCheck(date: $0.date, sleepHours: $0.sleepHours, soreness: $0.soreness,
                                         legsSore: $0.legsSore, restingHR: $0.restingHR, hrv: $0.hrv) }
