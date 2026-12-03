@@ -5,6 +5,9 @@ on:
     branches: [ screenshots ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   screenshots:
     runs-on: macos-latest
@@ -104,3 +107,19 @@ jobs:
         with:
           name: screenshots
           path: shots
+
+      # Also publish the images to an orphan branch, so they can be fetched with plain git.
+      - name: Push screenshots to the screenshot-images branch
+        if: always()
+        run: |
+          set -e
+          cp -R shots /tmp/shots
+          git config user.name "Shon Yakobson"
+          git config user.email "296496310+drivepulator@users.noreply.github.com"
+          git checkout --orphan screenshot-images
+          git rm -rf -q .
+          rm -rf shots build-sim build.log LIFT.xcodeproj
+          cp /tmp/shots/*.png .
+          git add *.png
+          git commit -q -m "Simulator screenshots"
+          git push -f origin HEAD:screenshot-images
