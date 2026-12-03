@@ -138,7 +138,13 @@ struct MethodView: View {
                 block("Volume",
                       "Muscle grows best with 10–20 hard sets per muscle per week, each muscle trained twice. Quads get less because kickboxing already works them.")
                 block("Readiness",
-                      "Training form (fitness minus fatigue from gym and kickboxing), heart-rate variability and resting heart rate against your normal, sleep, soreness and hours since your last hard session. Same model as FIGHT.")
+                      "Training form (fitness minus fatigue from gym and kickboxing), sleep, soreness, hours since your last hard session, and resting heart rate and HRV against your own normal. HRV uses your 7-day average, not one morning, and strap and Apple Watch readings are never mixed. FIGHT and LIFT share the result.")
+                block("Rest between sets",
+                      "2–3 minutes on big lifts keeps your reps and strength gains up, about a minute on smaller ones. The heart-rate \"ready\" cue never fires before 2 minutes on a big lift.")
+                block("Before a fight",
+                      "Two weeks out, sets are halved and jumps kept short, so you get fresher without losing strength. Legs go light in the final week. No lifting in the last 3 days.")
+                block("Lighter weeks",
+                      "Not on a fixed schedule. LIFT suggests one only when lifts start going backwards and readiness stays low.")
                 block("Load",
                       "Heart-rate TRIMP blended with session effort × minutes, for both gym and kickboxing, so one number covers your whole week.")
                 Text("Not medical advice. Stop if something hurts.").font(.caption).foregroundStyle(.secondary)
