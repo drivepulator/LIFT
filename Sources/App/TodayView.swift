@@ -97,7 +97,7 @@ struct TodayView: View {
                 Button {
                     start(s, a.mode, a.light)
                 } label: {
-                    Label("Start \(s == .zone2 ? "cardio" : s.name.lowercased())", systemImage: "play.fill")
+                    Label("Start \(s == .zone2 ? "cardio" : "workout")", systemImage: "play.fill")
                 }
                 .buttonStyle(PrimaryButtonStyle())
             }

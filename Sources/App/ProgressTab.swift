@@ -31,6 +31,7 @@ struct ProgressTab: View {
             }
             .background(Theme.canvas.ignoresSafeArea())
             .navigationTitle("Progress")
+            .navigationBarTitleDisplayMode(.inline)
             .familyToolbar()
             .navigationDestination(for: String.self) { id in LiftDetailView(exerciseID: id) }
         }
@@ -460,8 +461,6 @@ struct SessionRow: View {
 
     static func detail(_ s: WorkoutSession) -> String {
         var parts = ["\(Int(s.minutes)) min", "\(s.workSets.count) sets"]
-        let tonnage = s.workSets.reduce(0.0) { $0 + $1.weight * Double($1.reps) }
-        if tonnage > 0 { parts.append(Units.current.text(tonnage, decimals: false)) }
         if let avg = s.averageHR { parts.append("avg \(avg) bpm") }
         return parts.joined(separator: " · ")
     }
