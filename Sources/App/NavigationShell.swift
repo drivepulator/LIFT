@@ -12,54 +12,18 @@ final class AppNav: ObservableObject {
     @Published var showingStart = false
 }
 
-/// Today · START · Progress. The same bar as FIGHT's Corner · START · Record, in blue.
+/// Today · START · Progress: the shared family tab bar in blue.
 struct LiftTabBar: View {
     @EnvironmentObject private var nav: AppNav
-    /// Height above the home indicator, for content margins.
-    static let height: CGFloat = 62
+    static let height = FamilyTheme.tabBarHeight
 
     var body: some View {
-        HStack(alignment: .center, spacing: 0) {
-            tab(.today, title: "Today", icon: "bolt.fill")
-            Button {
-                nav.tab = .today
-                nav.showingStart = true
-            } label: {
-                ZStack {
-                    Circle().fill(Theme.accent).frame(width: 64, height: 64)
-                    Image(systemName: "play.fill").font(.title2.weight(.bold)).foregroundStyle(.white)
-                }
-                .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .offset(y: -12)
-            .frame(width: 96)
-            .accessibilityLabel("Start workout")
-            .sensoryFeedback(.impact(weight: .medium), trigger: nav.showingStart)
-            tab(.progress, title: "Progress", icon: "chart.bar.fill")
+        FamilyTabBar<AppNav.Tab>(left: .init(tab: .today, title: "Today", icon: "bolt.fill"),
+                     right: .init(tab: .progress, title: "Progress", icon: "chart.bar.fill"),
+                     selection: $nav.tab) {
+            nav.tab = .today
+            nav.showingStart = true
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 6)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
-    }
-
-    private func tab(_ t: AppNav.Tab, title: String, icon: String) -> some View {
-        let selected = nav.tab == t
-        return Button {
-            nav.tab = t
-        } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.title3)
-                Text(title).font(.caption2.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(selected ? Theme.accent : Color.secondary)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

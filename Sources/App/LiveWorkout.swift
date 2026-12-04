@@ -10,6 +10,8 @@ struct WorkoutItem: Codable, Identifiable, Hashable {
     var target: SetTarget
     var done: [LoggedSet] = []
     var effortAsked = false
+    /// Weight for the next set after an easy or tough one (autoregulation). nil = as last set.
+    var nextWeight: Double?
     var id: String { planned.exerciseID }
 
     var exercise: Exercise { ExerciseLibrary.get(planned.exerciseID) ?? ExerciseLibrary.all[0] }
@@ -47,6 +49,11 @@ final class LiveWorkout: ObservableObject {
     /// Set after the last set of an exercise: ask Easy / Good / Max once.
     @Published var effortPrompt: Int?
     @Published private(set) var now = Date()
+    /// The general warm-up shown before the first set (nil when done, skipped or not needed).
+    @Published var warmup: [String]?
+    /// Why the weight just changed between sets, e.g. "Easy: up 2.5 kg".
+    @Published private(set) var adjustNote: String?
+    private let units: WeightUnit
 
     private(set) var hr: [HRSample] = []
     private var timer: Timer?
@@ -64,7 +71,8 @@ final class LiveWorkout: ObservableObject {
         start = Date()
         self.type = type
         self.mode = mode
-        let planned = Templates.build(type, profile: profile, light: light, mode: mode)
+        units = profile.units
+        let planned = SessionFit.fit(Templates.build(type, profile: profile, light: light, mode: mode), limit: profile.sessionMinutes)
         var firstHeavy = true
         items = planned.compactMap { p in
             guard let ex = p.exercise else { return nil }
@@ -76,6 +84,8 @@ final class LiveWorkout: ObservableObject {
             }
             return WorkoutItem(planned: p, warmups: warm, target: t)
         }
+        let routine = Warmup.routine(for: type, light: light)
+        warmup = routine.isEmpty ? nil : routine
         prefill()
     }
 
@@ -84,6 +94,7 @@ final class LiveWorkout: ObservableObject {
         start = draft.start
         type = draft.type
         mode = draft.mode
+        units = Units.current
         items = draft.items
         index = min(draft.index, max(0, draft.items.count - 1))
         hr = draft.hr
@@ -133,9 +144,26 @@ final class LiveWorkout: ObservableObject {
         }
     }
 
+    /// The other half of the current superset, if any.
+    func partner(of i: Int) -> Int? {
+        guard items.indices.contains(i), let g = items[i].planned.superset else { return nil }
+        return items.indices.first { $0 != i && items[$0].planned.superset == g }
+    }
+
+    /// "Superset with Barbell row" under the exercise name.
+    var supersetLabel: String? {
+        guard let j = partner(of: index) else { return nil }
+        return "Superset with \(items[j].exercise.name)"
+    }
+
     /// What's next after this set, for the preview line.
     var nextPreview: String? {
         guard let c = current else { return nil }
+        if let j = partner(of: index), !c.inWarmup, !items[j].isComplete {
+            let item = items[j]
+            let t = item.target
+            return item.exercise.usesWeight ? "Next: \(item.exercise.name), \(t.weight.wtu) × \(t.reps)" : "Next: \(item.exercise.name)"
+        }
         if c.inWarmup || c.workDone + 1 < c.planned.sets { return nil }
         guard let n = items.indices.first(where: { $0 > index && !items[$0].isComplete }) else { return nil }
         let item = items[n]
@@ -149,8 +177,12 @@ final class LiveWorkout: ObservableObject {
             let w = c.warmups[c.warmupsDone]
             weight = w.weight; reps = w.reps
         } else if let last = c.done.last(where: { !$0.isWarmup }) {
-            weight = last.weight; reps = c.target.reps
-            if last.weight != c.target.weight { reps = last.reps }
+            if let w = c.nextWeight {
+                weight = w; reps = c.target.reps
+            } else {
+                weight = last.weight; reps = c.target.reps
+                if last.weight != c.target.weight { reps = last.reps }
+            }
         } else {
             weight = c.target.weight; reps = c.target.reps
         }
@@ -164,18 +196,35 @@ final class LiveWorkout: ObservableObject {
         var set = LoggedSet(exerciseID: c.planned.exerciseID, weight: c.exercise.usesWeight ? weight : 0,
                             reps: reps, isWarmup: warm)
         set.endHR = bpm
+        adjustNote = nil
+        if !warm { c.nextWeight = nil }
+        // Reps well over or under target: change the weight for the next set now, not next week.
+        if !warm, c.workDone + 1 < c.planned.sets,
+           let w = Progression.nextWeight(after: set, target: c.target, exercise: c.exercise, units: units) {
+            adjustNote = (w > set.weight ? "That was easy: next set " : "Tough set: next set ") + w.wtu
+            c.nextWeight = w
+        }
         c.done.append(set)
         items[index] = c
         Haptics.tap()
 
-        if c.isComplete {
-            if c.exercise.unit == .reps && !c.effortAsked { effortPrompt = index }
+        // Supersets: after the first half go straight to the partner; rest after the pair.
+        let here = index
+        var restNow = true
+        if !warm, let j = partner(of: here), !items[j].isComplete, !items[j].inWarmup {
+            restNow = items[j].workDone >= c.workDone
+            index = j
+            prefill()
+        } else if c.isComplete {
             advance()
         } else {
             prefill()
         }
+        if c.isComplete, c.exercise.unit == .reps, !c.effortAsked { effortPrompt = here }
         if !allDone {
-            let rest = warm ? 45 : c.exercise.restSeconds
+            var rest = warm ? 45 : c.exercise.restSeconds
+            if let j = partner(of: here), !warm { rest = max(rest, items[j].exercise.restSeconds) }
+            if !restNow { rest = 0; cancelRestNotification(); restEnd = nil }
             if rest > 0 { startRest(seconds: rest, hrCueAfter: warm ? 30 : Rest.earliestHRCue(planned: rest, kind: c.exercise.kind)) }
         } else {
             restEnd = nil
@@ -198,6 +247,11 @@ final class LiveWorkout: ObservableObject {
     func skipEffort() {
         if let i = effortPrompt, items.indices.contains(i) { items[i].effortAsked = true }
         effortPrompt = nil
+    }
+
+    func finishWarmup() {
+        warmup = nil
+        Haptics.tap()
     }
 
     func skipRest() {
@@ -245,6 +299,7 @@ final class LiveWorkout: ObservableObject {
         item.target = Progression.target(for: ex, sessions: sessions, profile: profile, mode: mode)
         item.warmups = item.done.isEmpty && !item.warmups.isEmpty ? Progression.warmups(for: ex, working: item.target.weight, units: profile.units) : []
         item.done = []
+        item.nextWeight = nil
         items[index] = item
         prefill()
         saveDraft()

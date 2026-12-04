@@ -48,7 +48,7 @@ enum Coach {
     // MARK: Today
 
     static func today(profile: Profile, plan: [DayPlan], sessions: [WorkoutSession], fights: [FightLoad],
-                      readiness: Readiness, check: MorningCheck?, now: Date = Date()) -> TodayAdvice {
+                      readiness: Readiness, check: MorningCheck?, cut: CutStatus? = nil, now: Date = Date()) -> TodayAdvice {
         let cal = Calendar.current
         let wd = Weekday.of(now)
         guard plan.count == 7 else { return TodayAdvice(title: "Set up your week", message: "Finish setup to get a plan.") }
@@ -109,6 +109,12 @@ enum Coach {
             reasons.append("\(d) days to the fight")
             if d <= 7, candidate?.hasLegs == true { light = true }
         }
+        // Making weight: keep the weights, don't chase reps; ease off if it's coming off too fast.
+        let cutting = cut.map { !$0.onWeight } ?? false
+        if let cut, cutting {
+            reasons.append("Cut: " + cut.headline)
+            if cut.tooFast, mode == .normal { mode = .easy }
+        }
 
         if let c = candidate {
             switch readiness.verdict {
@@ -122,7 +128,7 @@ enum Coach {
                                    message: "Same weights, one set less, stop 3 reps short of failure.",
                                    session: c, light: light, mode: mode, reasons: reasons + ["Readiness \(readiness.score)"])
             case .primed:
-                if mode == .normal { mode = .push }
+                if mode == .normal && !cutting { mode = .push }
                 return TodayAdvice(title: c.name,
                                    message: mode == .push ? "You're primed. Chase the top of every rep range today." : c.focus,
                                    session: c, light: light, mode: mode, reasons: reasons + ["Readiness \(readiness.score)"])

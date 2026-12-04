@@ -68,7 +68,8 @@ jobs:
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/LIFT.app Payload/
           APP=Payload/LIFT.app
-          codesign --force --sign - --timestamp=none "$APP/PlugIns/LIFTWidget.appex"
+          codesign --force --sign - --timestamp=none --entitlements Config/LIFTWidget.entitlements "$APP/PlugIns/LIFTWidget.appex"
+          codesign -d --entitlements - "$APP/PlugIns/LIFTWidget.appex" 2>/dev/null | grep -q group.com.shon.family
           codesign --force --sign - --timestamp=none --entitlements Config/LIFT.entitlements "$APP"
           codesign -d --entitlements - "$APP" 2>/dev/null | grep -q com.apple.developer.healthkit
           codesign -d --entitlements - "$APP" 2>/dev/null | grep -q group.com.shon.family

@@ -9,6 +9,7 @@ struct TodayView: View {
     @State private var showPicker = false
     @State private var showWeek = false
     @State private var viewing: WorkoutSession?
+    @State private var weighInKg: Double?
 
     var body: some View {
         NavigationStack {
@@ -23,6 +24,8 @@ struct TodayView: View {
                        let deload = Coach.deloadSuggestion(profile: profile, sessions: store.sessions, recentReadiness: store.recentReadiness) {
                         deloadCard(deload, profile)
                     }
+                    if let c = store.cut { cutCard(c) }
+                    if let p = store.profile, BodyWeight.due(store.weighIns), !Demo.isActive { weighInCard(p) }
                     if let d = store.profile?.fightDate, d > Date() { fightCard(d) }
                     if let last = store.sessions.last {
                         Button { viewing = last } label: {
@@ -54,6 +57,45 @@ struct TodayView: View {
     }
 
     // MARK: Cards
+
+    /// Making weight: where you are, where you need to be, and how fast it's coming off.
+    private func cutCard(_ c: CutStatus) -> some View {
+        let u = store.profile?.units ?? .kg
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("WEIGHT CUT").font(.caption.weight(.heavy)).foregroundStyle(.orange)
+                Spacer()
+                Text("\(c.daysLeft) days").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+            }
+            HStack {
+                BigNumber(value: u.number(c.current), label: "now (\(u.label))")
+                Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                BigNumber(value: u.number(c.target), label: "weigh-in")
+                BigNumber(value: c.rate.map { String(format: "%+.1f%%", $0 * 100) } ?? "--", label: "per week")
+            }
+            Text(c.advice).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .card(tint: c.tooFast ? .orange : nil)
+    }
+
+    /// Once a week: what do you weigh? Pre-filled with the last value.
+    private func weighInCard(_ p: Profile) -> some View {
+        let value = weighInKg ?? p.bodyWeight
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("WEEKLY WEIGH-IN").font(.caption.weight(.heavy)).foregroundStyle(Theme.accent)
+            Text("Morning, after the toilet, before food. Keeps your strength levels honest.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            BigStepper(value: Binding(get: { p.units.show(value) }, set: { weighInKg = p.units.toKg($0) }),
+                       step: p.units == .kg ? 0.1 : 0.2, range: p.units == .kg ? 35...250 : 77...550, unit: p.units.label)
+            Button("Save weight") {
+                store.logWeight(value)
+                weighInKg = nil
+                Haptics.success()
+            }
+            .buttonStyle(SecondaryButtonStyle())
+        }
+        .card()
+    }
 
     private func coachCard(_ a: TodayAdvice, _ r: Readiness) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -90,7 +132,7 @@ struct TodayView: View {
             }
             if let s = a.session {
                 if s != .zone2, let p = store.profile {
-                    let ex = Templates.build(s, profile: p, light: a.light, mode: a.mode)
+                    let ex = SessionFit.fit(Templates.build(s, profile: p, light: a.light, mode: a.mode), limit: p.sessionMinutes)
                     Text(ex.compactMap { $0.exercise?.name }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 }

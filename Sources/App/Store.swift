@@ -9,6 +9,8 @@ final class Store: ObservableObject {
     }
     @Published private(set) var sessions: [WorkoutSession] = []
     @Published private(set) var checks: [MorningCheck] = []
+    /// Body-weight readings from you, Apple Health and FIGHT.
+    @Published private(set) var weighIns: [WeighIn] = []
     @Published private(set) var healthFights: [FightLoad] = []
     @Published private(set) var plan: [DayPlan] = []
     /// FIGHT's entry in the shared family file (nil when there's no App Group or FIGHT hasn't written yet).
@@ -26,6 +28,7 @@ final class Store: ObservableObject {
         Units.current = profile?.units ?? .kg
         sessions = read("sessions.json") ?? []
         checks = read("checks.json") ?? []
+        weighIns = read("weighins.json") ?? []
         replan()
     }
 
@@ -38,6 +41,83 @@ final class Store: ObservableObject {
         write(p, "profile.json")
         replan()
         publishFamily()
+        rescheduleReminders()
+    }
+
+    // MARK: Body weight
+
+    /// Adds readings and keeps the profile's body weight at the smoothed latest, so strength
+    /// levels and bodyweight lifts stay right.
+    func addWeighIns(_ new: [WeighIn]) {
+        guard !new.isEmpty else { return }
+        let merged = BodyWeight.merge(weighIns, new)
+        guard merged != weighIns else { return }
+        weighIns = merged
+        write(weighIns, "weighins.json")
+        if var p = profile, let now = BodyWeight.current(weighIns) {
+            let rounded = (now * 10).rounded() / 10
+            if abs(rounded - p.bodyWeight) >= 0.1 { p.bodyWeight = rounded; saveProfile(p) }
+        }
+    }
+
+    func logWeight(_ kg: Double) {
+        addWeighIns([WeighIn(date: Date(), kg: (kg * 10).rounded() / 10, source: .manual)])
+    }
+
+    var cut: CutStatus? {
+        guard let profile else { return nil }
+        return WeightCut.status(profile: profile, weighIns: weighIns)
+    }
+
+    // MARK: Backup and coach report
+
+    func backup() -> Backup {
+        Backup(exported: Date(), profile: profile, sessions: sessions, checks: checks, weighIns: weighIns)
+    }
+
+    /// Writes a backup file to a temporary folder for the share sheet.
+    func backupFile() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(Backup.fileName())
+        try backup().encoded().write(to: url, options: .atomic)
+        return url
+    }
+
+    /// Replaces everything with a backup's contents.
+    func restore(_ b: Backup) {
+        profile = b.profile
+        sessions = b.sessions.sorted { $0.start < $1.start }
+        checks = b.checks.sorted { $0.date < $1.date }
+        weighIns = b.weighIns.sorted { $0.date < $1.date }
+        if let p = profile { write(p, "profile.json") }
+        write(sessions, "sessions.json")
+        write(checks, "checks.json")
+        write(weighIns, "weighins.json")
+        replan()
+        publishFamily()
+        rescheduleReminders()
+    }
+
+    func coachReport(days: Int = 28) -> CoachReport? {
+        guard let profile else { return nil }
+        let recent = recentReadiness
+        return CoachReport.build(profile: profile, sessions: sessions, checks: checks, weighIns: weighIns,
+                                 fights: fights, plan: plan,
+                                 averageReadiness: recent.isEmpty ? nil : recent.reduce(0, +) / recent.count,
+                                 recentReadiness: recent, days: days)
+    }
+
+    // MARK: Widget and reminders
+
+    /// Today's plan for the home-screen widget.
+    func publishWidget() {
+        guard familyLinkEnabled, let profile else { return }
+        TodaySnapshotIO.write(TodaySnapshot.make(profile: profile, plan: plan, advice: advice,
+                                                 readiness: todayCheck == nil ? nil : readiness.score, cut: cut))
+    }
+
+    func rescheduleReminders() {
+        guard familyLinkEnabled, let profile else { return }
+        TrainingReminders.schedule(profile: profile, plan: plan)
     }
 
     func add(_ s: WorkoutSession) {
@@ -45,6 +125,7 @@ final class Store: ObservableObject {
         sessions.sort { $0.start < $1.start }
         write(sessions, "sessions.json")
         publishFamily()
+        publishWidget()
     }
 
     func update(_ s: WorkoutSession) {
@@ -66,6 +147,7 @@ final class Store: ObservableObject {
         checks = Array(checks.suffix(120))
         write(checks, "checks.json")
         publishFamily()
+        publishWidget()
     }
 
     func setHealthFights(_ f: [FightLoad]) { healthFights = f }
@@ -88,19 +170,26 @@ final class Store: ObservableObject {
             checks.append(c)
             write(checks, "checks.json")
         }
+        if let f = family, let kg = f.bodyWeight {
+            addWeighIns([WeighIn(date: f.updated, kg: kg, source: .fight)])
+        }
         publishFamily()
+        publishWidget()
     }
 
     private func publishFamily() {
         guard familyLinkActive, let p = profile else { return }
-        FamilyLinkIO.write(FamilyLink.entry(profile: p, sessions: sessions, check: todayCheck, readiness: readiness.score))
+        var e = FamilyLink.entry(profile: p, sessions: sessions, check: todayCheck, readiness: readiness.score)
+        e.bodyWeight = BodyWeight.current(weighIns) ?? p.bodyWeight
+        FamilyLinkIO.write(e)
     }
 
     func resetAll() {
-        for f in ["profile.json", "sessions.json", "checks.json", "draft.json"] {
+        for f in ["profile.json", "sessions.json", "checks.json", "weighins.json", "draft.json"] {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(f))
         }
-        profile = nil; sessions = []; checks = []; plan = []
+        profile = nil; sessions = []; checks = []; weighIns = []; plan = []
+        TrainingReminders.cancelAll()
     }
 
     // MARK: Crash recovery
@@ -152,7 +241,7 @@ final class Store: ObservableObject {
     var advice: TodayAdvice {
         guard let profile else { return TodayAdvice(title: "", message: "") }
         return Coach.today(profile: profile, plan: plan, sessions: sessions, fights: fights,
-                           readiness: readiness, check: todayCheck)
+                           readiness: readiness, check: todayCheck, cut: cut)
     }
 
     var ratings: [Strength.LiftRating] {

@@ -1,7 +1,7 @@
 import Foundation
 
 enum SessionType: String, Codable, CaseIterable, Identifiable {
-    case upperA, upperB, lower, fullA, fullB, arms, zone2
+    case upperA, upperB, lower, lowerB, fullA, fullB, arms, zone2
 
     var id: String { rawValue }
 
@@ -10,6 +10,7 @@ enum SessionType: String, Codable, CaseIterable, Identifiable {
         case .upperA: return "Upper A"
         case .upperB: return "Upper B"
         case .lower: return "Posterior chain + plyos"
+        case .lowerB: return "Single-leg + jumps"
         case .fullA: return "Full body A"
         case .fullB: return "Full body B"
         case .arms: return "Arms, shoulders & neck"
@@ -22,6 +23,7 @@ enum SessionType: String, Codable, CaseIterable, Identifiable {
         case .upperA: return "Chest and back, bench focus"
         case .upperB: return "Shoulders and back, press and pull-up focus"
         case .lower: return "Jumps, hinges, glutes and hamstrings"
+        case .lowerB: return "Short and light: split squats, jumps, hamstrings"
         case .fullA: return "Bench, row, hinge"
         case .fullB: return "Press, pull-up, single-leg, jumps"
         case .arms: return "Pump work, no legs"
@@ -32,7 +34,7 @@ enum SessionType: String, Codable, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .upperA, .upperB: return "figure.strengthtraining.traditional"
-        case .lower: return "figure.strengthtraining.functional"
+        case .lower, .lowerB: return "figure.strengthtraining.functional"
         case .fullA, .fullB: return "dumbbell.fill"
         case .arms: return "figure.arms.open"
         case .zone2: return "figure.indoor.cycle"
@@ -40,13 +42,14 @@ enum SessionType: String, Codable, CaseIterable, Identifiable {
     }
 
     /// Hard on the legs: kept away from sparring.
-    var hasLegs: Bool { [.lower, .fullA, .fullB].contains(self) }
+    var hasLegs: Bool { [.lower, .lowerB, .fullA, .fullB].contains(self) }
 
     static func rotation(gymDays: Int) -> [SessionType] {
         switch gymDays {
         case ...2: return [.fullA, .fullB]
         case 3: return [.upperA, .lower, .upperB]
-        default: return [.upperA, .lower, .upperB, .arms]
+        // Four days: legs twice. The second leg day is short and light so kicks and sparring don't pay for it.
+        default: return [.upperA, .lower, .upperB, .lowerB]
         }
     }
 }
@@ -179,7 +182,7 @@ enum WeekPlanner {
         }
 
         // Same muscles at least 48 h apart, and spread out.
-        let pairs: [(SessionType, SessionType)] = [(.upperA, .upperB), (.fullA, .fullB), (.upperB, .arms), (.upperA, .arms)]
+        let pairs: [(SessionType, SessionType)] = [(.upperA, .upperB), (.fullA, .fullB), (.lower, .lowerB), (.upperB, .arms), (.upperA, .arms)]
         for (a, b) in pairs {
             guard let ia = sessions.firstIndex(of: a), let ib = sessions.firstIndex(of: b) else { continue }
             let gap = circularGap(days[ia], days[ib])
@@ -255,6 +258,8 @@ struct PlannedExercise: Identifiable, Hashable, Codable {
     var sets: Int
     /// Other exercises that fit the same slot (for swapping).
     var alternatives: [String]
+    /// Same number on two exercises: done as a superset, alternating sets and sharing the rest.
+    var superset: Int? = nil
     var id: String { exerciseID }
 
     var exercise: Exercise? { ExerciseLibrary.get(exerciseID) }
@@ -309,7 +314,8 @@ enum Templates {
         switch type {
         case .upperA:
             return [Slot(options: bench, sets: 3), Slot(options: row, sets: 3), Slot(options: incline, sets: 2),
-                    Slot(options: vertPull, sets: 3), Slot(options: raise, sets: 2), Slot(options: curl, sets: 2)]
+                    Slot(options: vertPull, sets: 3), Slot(options: raise, sets: 2), Slot(options: curl, sets: 2),
+                    Slot(options: ["pushdown", "skull_crusher", "dips"], sets: 2)]
         case .upperB:
             return [Slot(options: press, sets: 3), Slot(options: vertPull, sets: 3), Slot(options: ["incline_bench"] + incline, sets: 3),
                     Slot(options: ["cable_row", "db_row", "row", "band_row"], sets: 3), Slot(options: triceps, sets: 2),
@@ -324,6 +330,13 @@ enum Templates {
             if squat { s.append(Slot(options: ["front_squat", "squat", "goblet_squat"], sets: 2)) }
             s += [Slot(options: hinge, sets: 3), Slot(options: thrust, sets: 3), Slot(options: single, sets: squat ? 1 : 2),
                   Slot(options: hams, sets: 2), Slot(options: core, sets: 2)]
+            return s
+        case .lowerB:
+            if light { return [Slot(options: single, sets: 2), Slot(options: hams, sets: 2), Slot(options: core, sets: 2)] }
+            var s = [Slot(options: ["squat_jump", "box_jump"], sets: -2), Slot(options: ["lateral_bound", "broad_jump"], sets: -2)]
+            if squat { s.append(Slot(options: ["front_squat", "goblet_squat", "squat"], sets: 2)) }
+            s += [Slot(options: single, sets: 2), Slot(options: ["leg_curl", "nordic"], sets: 2),
+                  Slot(options: ["sl_hip_thrust", "hip_thrust", "back_extension"], sets: 2), Slot(options: core, sets: 2)]
             return s
         case .fullA:
             return [Slot(options: bench, sets: 3), Slot(options: row, sets: 3), Slot(options: hinge, sets: light ? 2 : 3),
@@ -355,7 +368,10 @@ enum Templates {
 
         for slot in all {
             let available = slot.options.filter { ExerciseLibrary.get($0)?.isAvailable(with: gear) == true }
-            guard let pick = available.first(where: { !used.contains($0) }), let ex = ExerciseLibrary.get(pick) else { continue }
+            guard var pick = available.first(where: { !used.contains($0) }) else { continue }
+            // Your swap for this slot sticks until you swap back.
+            if let mine = profile.swaps[pick], available.contains(mine), !used.contains(mine) { pick = mine }
+            guard let ex = ExerciseLibrary.get(pick) else { continue }
             if ex.kind == .plyo && (mode == .easy || mode == .deload) { continue }
             used.insert(pick)
 

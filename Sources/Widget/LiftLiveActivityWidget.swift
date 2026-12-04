@@ -5,6 +5,7 @@ import ActivityKit
 @main
 struct LiftWidgetBundle: WidgetBundle {
     var body: some Widget {
+        LiftTodayWidget()
         LiftLiveActivityWidget()
     }
 }

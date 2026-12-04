@@ -66,6 +66,14 @@ final class HealthKitManager: ObservableObject {
         }
     }
 
+    /// Body-weight readings from the last `days` days (smart scales, the Health app, FIGHT if it writes them).
+    func bodyWeights(days: Int = 90) async -> [WeighIn] {
+        guard isAvailable, isAuthorized else { return [] }
+        let p = HKQuery.predicateForSamples(withStart: Date().addingTimeInterval(-Double(days) * 86_400), end: nil)
+        let s: [HKQuantitySample] = await samples(bodyMass, predicate: p, limit: 200)
+        return s.map { WeighIn(date: $0.startDate, kg: $0.quantity.doubleValue(for: .gramUnit(with: .kilo)), source: .health) }
+    }
+
     func latestBodyWeight() async -> Double? {
         let s: [HKQuantitySample] = await samples(bodyMass, predicate: nil, limit: 1)
         return s.first?.quantity.doubleValue(for: .gramUnit(with: .kilo))

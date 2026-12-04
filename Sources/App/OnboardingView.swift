@@ -223,7 +223,7 @@ struct OnboardingView: View {
             header("How many gym days a week?", "On top of kickboxing. Fewer, better sessions beat burning out.")
             ChoiceRow(title: "2 days", detail: "Full body twice. Best if you kickbox 4+ times.", selected: p.gymDays == 2) { p.gymDays = 2 }
             ChoiceRow(title: "3 days", detail: "Upper twice, posterior chain + plyos once. Recommended.", selected: p.gymDays == 3) { p.gymDays = 3 }
-            ChoiceRow(title: "4 days", detail: "Adds an arms, shoulders and neck day. No extra leg work.", selected: p.gymDays == 4) { p.gymDays = 4 }
+            ChoiceRow(title: "4 days", detail: "Upper twice, legs twice. The second leg day is short and light.", selected: p.gymDays == 4) { p.gymDays = 4 }
         }
     }
 

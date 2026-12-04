@@ -105,6 +105,15 @@ struct Profile: Codable, Equatable {
     /// Optional so profiles saved before these settings existed still load.
     var unitRaw: WeightUnit?
     var squatRaw: Bool?
+    /// Exercise swaps that stick: the plan's pick → the user's choice.
+    var swapsRaw: [String: String]?
+    /// Weight to make for the fight, kg. With a fight date, turns on weight-cut mode.
+    var weighInTarget: Double?
+    /// Most minutes a gym session should take. nil = no limit.
+    var sessionMinutes: Int?
+    /// Training reminders: on/off, and the time per weekday (1 = Monday) in minutes after midnight.
+    var remindersOn: Bool?
+    var reminderTimes: [Int: Int]?
 
     var units: WeightUnit {
         get { unitRaw ?? .kg }
@@ -115,6 +124,17 @@ struct Profile: Codable, Equatable {
     var includeSquat: Bool {
         get { squatRaw ?? false }
         set { squatRaw = newValue }
+    }
+
+    var swaps: [String: String] {
+        get { swapsRaw ?? [:] }
+        set { swapsRaw = newValue.isEmpty ? nil : newValue }
+    }
+
+    /// Remembers a swap made in the logger. Swapping back to the plan's pick forgets it.
+    mutating func recordSwap(from old: String, to new: String) {
+        let root = swaps.first { $0.value == old }?.key ?? old
+        swaps[root] = root == new ? nil : new
     }
 
     var gear: Set<Equipment> { setup.equipment }

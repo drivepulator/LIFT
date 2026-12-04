@@ -18,6 +18,8 @@ struct FamilyEntry: Codable, Hashable {
     var fightDate: Date?
     /// The last few weeks of sessions, newest last.
     var sessions: [FamilySession] = []
+    /// Current body weight, kg, as of `updated`.
+    var bodyWeight: Double?
 }
 
 struct FamilyCheck: Codable, Hashable {

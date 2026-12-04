@@ -30,7 +30,7 @@ enum Progression {
         let history = pastSessions(sessions, exerciseID: exercise.id)
 
         guard exercise.unit == .reps, let last = history.first else {
-            return SetTarget(weight: startingWeight(exercise, profile: profile), reps: range.lowerBound)
+            return SetTarget(weight: startingWeight(exercise, profile: profile, sessions: sessions), reps: range.lowerBound)
         }
 
         let weight = last.map(\.weight).max() ?? 0
@@ -68,15 +68,29 @@ enum Progression {
     }
 
     /// First-ever weight: from onboarding answers if given, else the exercise default.
-    static func startingWeight(_ exercise: Exercise, profile: Profile) -> Double {
+    static func startingWeight(_ exercise: Exercise, profile: Profile, sessions: [WorkoutSession] = []) -> Double {
         guard exercise.usesWeight else { return 0 }
-        if let e1 = Strength.seededE1RM(profile, exercise: exercise) {
+        if let e1 = Strength.seededE1RM(profile, exercise: exercise) ?? relatedE1RM(exercise, sessions: sessions, profile: profile) {
             // Start at ~75 % of what they could do for the bottom of the range, to learn the groove.
             let load = Strength.weight(forReps: exercise.repRange.lowerBound, e1RM: e1) * 0.85
             let added = exercise.isBodyweight ? load - profile.bodyWeight : load
             return profile.units.roundKg(added, for: exercise)
         }
         return profile.units.roundKg(exercise.startWeight, for: exercise)
+    }
+
+    /// A first guess for a lift you've never logged, from related ones you have: same main muscle,
+    /// scaled by the two lifts' strength standards (dumbbell bench ≈ 70 % of barbell bench).
+    static func relatedE1RM(_ exercise: Exercise, sessions: [WorkoutSession], profile: Profile) -> Double? {
+        guard let mine = exercise.standard?[1] else { return nil }
+        let guesses: [Double] = ExerciseLibrary.rankedLifts.compactMap { other in
+            guard other.id != exercise.id, other.primary.contains(where: exercise.primary.contains),
+                  let theirs = other.standard?[1],
+                  let best = Strength.currentBest(sessions, exerciseID: other.id, bodyWeight: profile.bodyWeight)
+            else { return nil }
+            return best * mine / theirs
+        }
+        return guesses.isEmpty ? nil : guesses.reduce(0, +) / Double(guesses.count)
     }
 
     /// Warm-up ramp for the first heavy lift: bar/empty, ~50 %, ~70 %, ~85 %.
@@ -151,5 +165,27 @@ enum Volume {
             guard let ex = ExerciseLibrary.get(set.exerciseID), ex.unit == .reps else { return acc }
             return acc + Strength.load(of: set, exercise: ex, bodyWeight: bodyWeight) * Double(set.reps)
         }
+    }
+}
+
+// MARK: - Between sets
+
+extension Progression {
+    /// Adjusts the next set's weight from the one just done, by reps against the target
+    /// (autoregulation; Helms 2018, Graham & Cleather 2021). 3+ reps over: one step up.
+    /// 2+ reps short: about 7 % down. Otherwise nil, keep the weight.
+    static func nextWeight(after set: LoggedSet, target: SetTarget, exercise: Exercise, units: WeightUnit) -> Double? {
+        guard exercise.unit == .reps, exercise.usesWeight, !set.isWarmup, set.weight > 0 || exercise.isBodyweight else { return nil }
+        let diff = set.reps - target.reps
+        if diff >= 3, set.reps >= exercise.repRange.upperBound {
+            let inc = units.incrementKg(for: exercise)
+            guard inc > 0 else { return nil }
+            return units.roundKg(set.weight + inc, for: exercise)
+        }
+        if diff <= -2, set.weight > 0 {
+            let down = units.roundKg(set.weight * 0.93, for: exercise)
+            return down < set.weight ? down : max(0, set.weight - units.stepKg(for: exercise))
+        }
+        return nil
     }
 }

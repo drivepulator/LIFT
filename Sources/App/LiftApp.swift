@@ -73,6 +73,8 @@ struct RootView: View {
         }
         .task {
             if Demo.isActive { runDemo(); return }
+            TodaySnapshot.installReload()
+            store.rescheduleReminders()
             monitor.resumeIfPaired()
             if let d = store.loadDraft(), live == nil {
                 let w = LiveWorkout(draft: d)
@@ -133,9 +135,11 @@ struct RootView: View {
 
     private func refreshHealth() async {
         store.syncFamily()
-        guard health.isAuthorized else { return }
+        guard health.isAuthorized else { store.publishWidget(); return }
         await health.requestNewTypesIfNeeded()
         store.setHealthFights(await health.fightSessions())
+        store.addWeighIns(await health.bodyWeights())
+        store.publishWidget()
     }
 }
 

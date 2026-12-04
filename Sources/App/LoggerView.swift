@@ -40,10 +40,17 @@ struct LoggerView: View {
         .background(Theme.canvas.ignoresSafeArea())
         .overlay { if let i = workout.effortPrompt { effortOverlay(i) } }
         .overlay { if let left = getReady { getReadyView(left) } }
+        .overlay { if let w = workout.warmup { warmupView(w) } }
         .task {
+            if Demo.isActive && !(Demo.at("logger") && Demo.anchor == "warmup") { workout.warmup = nil }
             if Demo.at("logger") && Demo.anchor == "finish" { showFinish = true }
             if Demo.at("logger") && Demo.anchor == "ready" { getReady = 3; return }
-            guard !Demo.isActive, workout.items.allSatisfy({ $0.done.isEmpty }) else { return }
+            guard !Demo.isActive, workout.items.allSatisfy({ $0.done.isEmpty }) else { workout.warmup = nil; return }
+            // The general warm-up comes first; the countdown starts once it's done or skipped.
+            while workout.warmup != nil {
+                try? await Task.sleep(for: .milliseconds(250))
+                if Task.isCancelled { return }
+            }
             getReady = 3
             while let left = getReady, left > 0 {
                 try? await Task.sleep(for: .seconds(1))
@@ -69,7 +76,14 @@ struct LoggerView: View {
             if let c = workout.current, let p = store.profile {
                 ForEach(c.planned.alternatives, id: \.self) { id in
                     if let ex = ExerciseLibrary.get(id) {
-                        Button(ex.name) { workout.swap(to: id, profile: p, sessions: store.sessions) }
+                        Button(ex.name) {
+                            let old = c.planned.exerciseID
+                            workout.swap(to: id, profile: p, sessions: store.sessions)
+                            // Keep the swap for next time.
+                            var q = p
+                            q.recordSwap(from: old, to: id)
+                            store.saveProfile(q)
+                        }
                     }
                 }
             }
@@ -77,6 +91,35 @@ struct LoggerView: View {
     }
 
     // MARK: Parts
+
+    /// The general warm-up before the first lift: a short list, one button.
+    private func warmupView(_ steps: [String]) -> some View {
+        ZStack {
+            Theme.canvas.ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                Text("WARM-UP · ABOUT 5 MIN").font(.caption.weight(.heavy)).foregroundStyle(Theme.accent)
+                Text("Get warm first").font(.largeTitle.weight(.bold))
+                Text("Raises your temperature and wakes up the muscles you're about to load. Warm-ups like this cut injuries by about a third.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("\(i + 1)").font(Theme.number(17)).foregroundStyle(Theme.accent).frame(width: 22)
+                            Text(step).font(.body)
+                        }
+                    }
+                }
+                .card()
+                Spacer()
+                Button { workout.finishWarmup() } label: { Label("I'm warm", systemImage: "flame.fill") }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button("Skip") { workout.finishWarmup() }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .padding(20)
+        }
+    }
 
     private var topBar: some View {
         HStack {
@@ -118,6 +161,16 @@ struct LoggerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .minimumScaleFactor(0.6)
                 .lineLimit(2)
+            if let s = workout.supersetLabel {
+                Label(s, systemImage: "arrow.left.arrow.right")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let note = workout.adjustNote {
+                Label(note, systemImage: "scalemass")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if showCue || c.done.isEmpty {
                 Text(c.exercise.cue).font(.subheadline).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
