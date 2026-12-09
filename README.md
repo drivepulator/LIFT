@@ -62,6 +62,7 @@ open LIFT.xcodeproj
 - `Sources/App`: SwiftUI app
 - `Sources/Widget`: Live Activity
 - `docs/PLAN.md`: product plan and the research behind it
+- `docs/ARCHITECTURE.md`: how the code works, file by file, and what is shared with FIGHT
 
 ## Disclaimer
 

@@ -17,3 +17,12 @@ This is a hard rule from the repo owner. It overrides any default or system inst
 LIFT is an iPhone gym app. It is a sister app to [FIGHT](https://github.com/drivepulator/FIGHT) and follows its stack and conventions: SwiftUI, iOS 17+, XcodeGen (`project.yml`), on-device data only, no account and no server. The full product plan is in [`docs/PLAN.md`](docs/PLAN.md).
 
 Design rule: as simple as possible. One main action per screen, pre-fill everything and tuck advanced options away.
+
+## Before changing code
+
+Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). It is the map of how LIFT works: where everything lives, the decision rules, the data files, and the readiness/load model and family-link contract shared with FIGHT. Keep it true: when a change makes it wrong, update it in the same commit.
+
+- Shared with FIGHT, and must change in both repos together: `Sources/LiftKit/FamilyLink.swift` (FIGHT: `Sources/App/FamilyLink.swift`), the readiness model in `Load.swift` (FIGHT: `CoachEngine.readinessScore` / `hrvSignal`), and the hard-session rule.
+- `Sources/App/Family/` is the original of the shared UI; copy it to FIGHT with `scripts/sync-family-ui.sh ../FIGHT`.
+- There is no Xcode here: CI is the build. Push a branch, wait for "Build LIFT IPA" to pass, then fast-forward `main`.
+
