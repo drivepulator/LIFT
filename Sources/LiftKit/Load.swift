@@ -37,9 +37,10 @@ enum Load {
         return hrLoad > 0 ? (hrLoad + rpeLoad) / 2 : rpeLoad
     }
 
-    /// A hard gym session for readiness: effort 8+ or a big load. FIGHT gets this flag as is.
+    /// A hard gym session for readiness: effort 8+. Gym load is mostly effort × minutes, so a
+    /// load cut-off would call every long, easy session hard. FIGHT gets this flag as is.
     static func isHard(_ s: WorkoutSession, profile: Profile) -> Bool {
-        (s.rpe ?? defaultRPE(s)) >= 8 || gymLoad(s, profile: profile) >= 90
+        (s.rpe ?? defaultRPE(s)) >= 8
     }
 
     static func defaultRPE(_ s: WorkoutSession) -> Double {
