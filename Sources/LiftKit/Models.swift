@@ -223,4 +223,10 @@ struct FightLoad: Codable, Hashable {
     var rpe: Double
     var fromHealth: Bool
     var isSparring: Bool
+    /// FIGHT's own load and hard flag for sessions it recorded (nil from Health or the schedule).
+    var load: Double? = nil
+    var hard: Bool? = nil
+
+    /// Hard for readiness: FIGHT's own call when it recorded it, otherwise an effort of 7+.
+    var isHard: Bool { hard ?? (rpe >= 7) }
 }

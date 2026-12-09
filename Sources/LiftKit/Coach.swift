@@ -37,10 +37,11 @@ enum Coach {
         return d >= 0 ? d : nil
     }
 
-    /// Hours since the last hard session: sparring/hard kickboxing or a gym session rated 8+.
-    static func hoursSinceHard(sessions: [WorkoutSession], fights: [FightLoad], now: Date) -> Double? {
-        let hardFight = fights.filter { $0.rpe >= 7 && $0.date <= now }.map(\.date).max()
-        let hardGym = sessions.filter { ($0.rpe ?? 0) >= 8 && $0.end <= now }.map(\.end).max()
+    /// Hours since the last hard session ended: hard kickboxing or sparring, or a hard gym session
+    /// (`Load.isHard`). FIGHT counts the same sessions as hard.
+    static func hoursSinceHard(sessions: [WorkoutSession], fights: [FightLoad], profile: Profile, now: Date) -> Double? {
+        let hardFight = fights.filter { $0.isHard && $0.date <= now }.map { $0.date.addingTimeInterval($0.minutes * 60) }.max()
+        let hardGym = sessions.filter { Load.isHard($0, profile: profile) && $0.end <= now }.map(\.end).max()
         guard let last = [hardFight, hardGym].compactMap({ $0 }).max() else { return nil }
         return now.timeIntervalSince(last) / 3600
     }
@@ -65,10 +66,10 @@ enum Coach {
 
         let week = sessionsThisWeek(sessions, now: now)
         let doneTypes = Set(week.map(\.sessionType))
-        if let todays = week.first(where: { cal.isDate($0.start, inSameDayAs: now) && $0.sessionType != .zone2 }) {
+        if let todays = week.first(where: { cal.isDate($0.start, inSameDayAs: now) && !$0.sessionType.isExtra }) {
             return TodayAdvice(title: "Done for today",
                                message: "\(todays.sessionType.name) is in the book. Eat, sleep, and let it grow.",
-                               reasons: ["\(week.filter { $0.sessionType != .zone2 }.count) of \(profile.gymDays) sessions this week"])
+                               reasons: ["\(week.filter { !$0.sessionType.isExtra }.count) of \(profile.gymDays) sessions this week"])
         }
 
         func legsAllowedToday() -> Bool { WeekPlanner.legPenalty(day: wd, fightsByDay) < 1000 }
@@ -89,7 +90,7 @@ enum Coach {
         }
 
         // Sore legs or recent sparring: swap legs for an upper session if one is left.
-        let hoursHard = hoursSinceHard(sessions: sessions, fights: fights, now: now)
+        let hoursHard = hoursSinceHard(sessions: sessions, fights: fights, profile: profile, now: now)
         if let c = candidate, c.hasLegs, check?.legsSore == true || (hoursHard ?? 99) < 18 {
             let uppers = SessionType.rotation(gymDays: profile.gymDays).filter { !$0.hasLegs && !doneTypes.contains($0) }
             if let swap = uppers.first {
@@ -251,7 +252,7 @@ enum Coach {
 
     static func weekly(profile: Profile, sessions: [WorkoutSession], loadDays: [Load.Day], now: Date = Date()) -> WeeklyReview {
         var lines: [String] = []
-        let week = sessionsThisWeek(sessions, now: now).filter { $0.sessionType != .zone2 }
+        let week = sessionsThisWeek(sessions, now: now).filter { !$0.sessionType.isExtra }
         lines.append("\(week.count) of \(profile.gymDays) gym sessions this week.")
 
         let weekAgo = now.addingTimeInterval(-7 * 86_400)

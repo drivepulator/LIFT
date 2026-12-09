@@ -132,12 +132,14 @@ final class Store: ObservableObject {
         guard let i = sessions.firstIndex(where: { $0.id == s.id }) else { return }
         sessions[i] = s
         write(sessions, "sessions.json")
+        publishFamily()
     }
 
     func delete(_ s: WorkoutSession) {
         sessions.removeAll { $0.id == s.id }
         write(sessions, "sessions.json")
         publishFamily()
+        publishWidget()
     }
 
     func saveCheck(_ c: MorningCheck) {
@@ -170,8 +172,8 @@ final class Store: ObservableObject {
             checks.append(c)
             write(checks, "checks.json")
         }
-        if let f = family, let kg = f.bodyWeight {
-            addWeighIns([WeighIn(date: f.updated, kg: kg, source: .fight)])
+        if let f = family, let kg = f.bodyWeight, let date = f.bodyWeightDate {
+            addWeighIns([WeighIn(date: date, kg: kg, source: .fight)])
         }
         publishFamily()
         publishWidget()
@@ -180,7 +182,10 @@ final class Store: ObservableObject {
     private func publishFamily() {
         guard familyLinkActive, let p = profile else { return }
         var e = FamilyLink.entry(profile: p, sessions: sessions, check: todayCheck, readiness: readiness.score)
-        e.bodyWeight = BodyWeight.current(weighIns) ?? p.bodyWeight
+        if let own = BodyWeight.latestOwn(weighIns) {
+            e.bodyWeight = own.kg
+            e.bodyWeightDate = own.date
+        }
         FamilyLinkIO.write(e)
     }
 
@@ -206,7 +211,7 @@ final class Store: ObservableObject {
 
     var fights: [FightLoad] {
         guard let profile else { return [] }
-        let logged = healthFights + FamilyLink.fights(family, health: healthFights)
+        let logged = FamilyLink.fights(family, health: healthFights)
         return Load.fightLoads(health: logged, profile: profile)
     }
 
@@ -221,9 +226,9 @@ final class Store: ObservableObject {
 
     var readiness: Readiness {
         let days = loadDays
-        let form: Double? = sessions.isEmpty && healthFights.isEmpty ? nil : days.last?.form
+        let form: Double? = sessions.isEmpty && fights.isEmpty ? nil : days.last?.form
         return Readiness.compute(form: form, check: todayCheck, history: checks,
-                                 hoursSinceHard: Coach.hoursSinceHard(sessions: sessions, fights: fights, now: Date()))
+                                 hoursSinceHard: profile.map { Coach.hoursSinceHard(sessions: sessions, fights: fights, profile: $0, now: Date()) } ?? nil)
     }
 
     /// Readiness on each morning check of the last week, for the deload check.
@@ -255,11 +260,21 @@ final class Store: ObservableObject {
 
     // MARK: Files
 
+    /// Reads a data file. A file that exists but can't be read is copied aside first
+    /// (name.damaged-<date>.json), so the next save can't overwrite the only copy.
     private func read<T: Decodable>(_ name: String) -> T? {
-        guard let data = try? Data(contentsOf: dir.appendingPathComponent(name)) else { return nil }
+        let url = dir.appendingPathComponent(name)
+        guard let data = try? Data(contentsOf: url) else { return nil }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        return try? dec.decode(T.self, from: data)
+        do {
+            return try dec.decode(T.self, from: data)
+        } catch {
+            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+            let base = (name as NSString).deletingPathExtension
+            try? FileManager.default.copyItem(at: url, to: dir.appendingPathComponent("\(base).damaged-\(stamp).json"))
+            return nil
+        }
     }
 
     private func write<T: Encodable>(_ value: T, _ name: String) {

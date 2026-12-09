@@ -18,8 +18,10 @@ struct FamilyEntry: Codable, Hashable {
     var fightDate: Date?
     /// The last few weeks of sessions, newest last.
     var sessions: [FamilySession] = []
-    /// Current body weight, kg, as of `updated`.
+    /// The latest weigh-in typed into this app (kg) and when it was taken. Readings imported from
+    /// Apple Health or from the other app are never sent, so nothing echoes back and forth.
     var bodyWeight: Double?
+    var bodyWeightDate: Date?
 }
 
 struct FamilyCheck: Codable, Hashable {
@@ -42,6 +44,8 @@ struct FamilySession: Codable, Hashable {
     var legs: Bool
     /// Training load in the shared TRIMP / session-RPE units, when the app worked it out.
     var load: Double?
+    /// Hard by the sending app's own rule (it has the full data); the other app uses it as sent.
+    var hard: Bool?
 }
 
 enum FamilyLink {
@@ -56,7 +60,8 @@ enum FamilyLink {
         let from = now.addingTimeInterval(-28 * 86_400)
         let recent = sessions.filter { $0.start >= from }.map { s in
             FamilySession(date: s.start, minutes: s.minutes, kind: .gym, rpe: s.rpe ?? Load.defaultRPE(s),
-                          averageHR: s.averageHR, legs: s.sessionType.hasLegs, load: Load.gymLoad(s, profile: profile))
+                          averageHR: s.averageHR, legs: s.sessionType.hasLegs, load: Load.gymLoad(s, profile: profile),
+                          hard: Load.isHard(s, profile: profile))
         }
         let c = check.map { FamilyCheck(date: $0.date, sleepHours: $0.sleepHours, soreness: $0.soreness,
                                         legsSore: $0.legsSore, restingHR: $0.restingHR,
@@ -72,14 +77,16 @@ enum FamilyLink {
         return f
     }
 
-    /// Kickboxing sessions FIGHT logged, skipping days Apple Health already covers (it has the heart rate).
+    /// Kickboxing sessions: FIGHT's own first (it worked out their load from the full heart-rate
+    /// trace), then Apple Health workouts on days FIGHT has nothing (another app or a watch).
+    /// FIGHT also saves its sessions to Health, so the same session never counts twice.
     static func fights(_ entry: FamilyEntry?, health: [FightLoad], calendar: Calendar = .current) -> [FightLoad] {
-        guard let entry else { return [] }
-        let covered = Set(health.map { calendar.startOfDay(for: $0.date) })
-        return entry.sessions
-            .filter { $0.kind != .gym && !covered.contains(calendar.startOfDay(for: $0.date)) }
+        let fight = (entry?.sessions ?? [])
+            .filter { $0.kind != .gym }
             .map { FightLoad(date: $0.date, minutes: $0.minutes, averageHR: $0.averageHR, rpe: $0.rpe,
-                             fromHealth: true, isSparring: $0.kind == .sparring) }
+                             fromHealth: true, isSparring: $0.kind == .sparring, load: $0.load, hard: $0.hard) }
+        let covered = Set(fight.map { calendar.startOfDay(for: $0.date) })
+        return (fight + health.filter { !covered.contains(calendar.startOfDay(for: $0.date)) }).sorted { $0.date < $1.date }
     }
 
     /// FIGHT's morning check, if it's from today and LIFT has none.

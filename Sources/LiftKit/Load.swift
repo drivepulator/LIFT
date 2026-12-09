@@ -37,12 +37,18 @@ enum Load {
         return hrLoad > 0 ? (hrLoad + rpeLoad) / 2 : rpeLoad
     }
 
+    /// A hard gym session for readiness: effort 8+ or a big load. FIGHT gets this flag as is.
+    static func isHard(_ s: WorkoutSession, profile: Profile) -> Bool {
+        (s.rpe ?? defaultRPE(s)) >= 8 || gymLoad(s, profile: profile) >= 90
+    }
+
     static func defaultRPE(_ s: WorkoutSession) -> Double {
         let hard = s.workSets.filter { ($0.rir ?? 2) <= 1 }.count
         return min(9, 6 + Double(hard) / 6)
     }
 
     static func fightLoad(_ f: FightLoad, profile: Profile) -> Double {
+        if let load = f.load { return load }
         let rpeLoad = srpe(f.rpe, minutes: f.minutes)
         if let hr = f.averageHR {
             let hrLoad = trimp(averageHR: hr, minutes: f.minutes, restingHR: profile.restingHR, maxHR: profile.maxHR, sex: profile.sex)
@@ -152,13 +158,14 @@ struct Readiness: Hashable {
         }
     }
 
-    /// Same structure as FIGHT's readiness, with weights renormalised over what we have.
+    /// The same model as FIGHT's readiness (FIGHT CoachEngine.readinessScore), so one morning gets
+    /// one score in both apps. Weights are renormalised over what we have:
     /// - form: −30 → +10 (30 %)
-    /// - HRV vs the last 14 checks: z −2 → +0.5 (20 %)
-    /// - resting HR vs baseline: +8 → −2 bpm (10 %)
-    /// - sleep: 5 → 8 h (15 %)
-    /// - soreness: 5 → 1 (15 %)
-    /// - hours since the last hard session: 12 → 48 (10 %)
+    /// - HRV trend, z −2 → +0.5 (25 %), see `hrvSignal`
+    /// - resting HR vs the last 30 days: +8 → −2 bpm (15 %)
+    /// - sleep and soreness: sleep points (4.5 → 8 h = 1 → 5) + (6 − soreness), 2 → 10 (15 %)
+    /// - hours since the last hard session: 12 → 48 (15 %)
+    /// FIGHT also has an AirPods jump test (10 %); LIFT doesn't, so it simply drops out.
     static func compute(form: Double?, check: MorningCheck?, history: [MorningCheck], hoursSinceHard: Double?) -> Readiness {
         var parts: [(Part, Double)] = []
         func lin(_ x: Double, _ worst: Double, _ best: Double) -> Double {
@@ -167,42 +174,64 @@ struct Readiness: Hashable {
         if let form {
             parts.append((Part(name: "Training form", value: String(format: "%+.0f", form), rating: lin(form, -30, 10)), 0.30))
         }
-        let past = history.filter { $0.id != check?.id }.sorted { $0.date < $1.date }
-        if let hrv = check?.hrv, let c = check {
-            // HRV: the 7-day rolling average of ln(HRV) against your own 60-day normal, as used with
-            // athletes (Plews 2012, 2013). One morning alone is too noisy to act on.
-            let same = past.filter { $0.hrvMethod == c.hrvMethod && $0.hrv != nil && $0.date > c.date.addingTimeInterval(-60 * 86_400) }
-            let baseline = same.compactMap(\.hrv).map { Foundation.log($0) }
-            let week = same.filter { $0.date > c.date.addingTimeInterval(-6.5 * 86_400) }.compactMap(\.hrv).map { Foundation.log($0) }
-                + [Foundation.log(hrv)]
-            if baseline.count >= 5 {
-                let mean = baseline.reduce(0, +) / Double(baseline.count)
-                let sd = max(0.05, sqrt(baseline.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(baseline.count)))
-                let rolling = week.reduce(0, +) / Double(week.count)
-                let z = (rolling - mean) / sd
-                parts.append((Part(name: "HRV", value: "\(Int(hrv)) ms", rating: lin(z, -1.5, 0.5)), 0.20))
-            }
+        let past = history.filter { $0.id != check?.id && $0.date <= (check?.date ?? .distantFuture) }
+        if let c = check, let hrv = c.hrv, let z = hrvSignal(today: c, history: past) {
+            parts.append((Part(name: "HRV", value: "\(Int(hrv)) ms", rating: lin(z, -2, 0.5)), 0.25))
         }
-        if let rhr = check?.restingHR {
-            let vals = past.suffix(30).compactMap(\.restingHR)
+        if let c = check, let rhr = c.restingHR {
+            let vals = past.filter { c.date.timeIntervalSince($0.date) < 30 * 86_400 }.compactMap(\.restingHR)
             if vals.count >= 3 {
                 let base = Double(vals.reduce(0, +)) / Double(vals.count)
                 let diff = Double(rhr) - base
-                parts.append((Part(name: "Resting HR", value: "\(rhr) bpm", rating: lin(-diff, -8, 2)), 0.10))
+                parts.append((Part(name: "Resting HR", value: "\(rhr) bpm", rating: lin(-diff, -8, 2)), 0.15))
             }
         }
-        if let sleep = check?.sleepHours {
-            parts.append((Part(name: "Sleep", value: String(format: "%.1f h", sleep), rating: lin(sleep, 5, 8)), 0.15))
+        // Sleep and soreness share FIGHT's 15 %: half each, or all of it when only one is known.
+        let sleep = check?.sleepHours, sore = check?.soreness
+        let selfWeight = sleep != nil && sore != nil ? 0.075 : 0.15
+        if let sleep {
+            let points = min(5, max(1, (sleep - 4.5) / 3.5 * 4 + 1))
+            parts.append((Part(name: "Sleep", value: String(format: "%.1f h", sleep), rating: (points - 1) / 4), selfWeight))
         }
-        if let sore = check?.soreness {
-            parts.append((Part(name: "Soreness", value: "\(sore)/5", rating: lin(Double(-sore), -5, -1)), 0.15))
+        if let sore {
+            parts.append((Part(name: "Soreness", value: "\(sore)/5", rating: lin(Double(-sore), -5, -1)), selfWeight))
         }
         if let h = hoursSinceHard {
-            parts.append((Part(name: "Since last hard session", value: "\(Int(h)) h", rating: lin(h, 12, 48)), 0.10))
+            parts.append((Part(name: "Since last hard session", value: "\(Int(h)) h", rating: lin(h, 12, 48)), 0.15))
         }
         let totalWeight = parts.map(\.1).reduce(0, +)
         guard totalWeight > 0 else { return Readiness(score: 65, parts: []) }
         let score = parts.map { $0.0.rating * $0.1 }.reduce(0, +) / totalWeight * 100
         return Readiness(score: Int(score.rounded()), parts: parts.map(\.0))
+    }
+
+    /// HRV trend in units of your normal spread, the same rule as FIGHT's `hrvSignal`: the 7-day
+    /// average of ln HRV against your normal over the 7–60 days before (Plews 2012, 2013; Buchheit 2014).
+    /// Changes under half an SD count as normal. While the history is short, today is compared with
+    /// the last 14 checks. Only checks measured the same way (strap RMSSD or Watch SDNN) are compared.
+    static func hrvSignal(today c: MorningCheck, history: [MorningCheck]) -> Double? {
+        guard let hrv = c.hrv, hrv > 0 else { return nil }
+        let ln = Foundation.log(hrv)
+        let same = history.filter { $0.hrvMethod == c.hrvMethod && ($0.hrv ?? 0) > 0 }.sorted { $0.date > $1.date }
+        func age(_ m: MorningCheck) -> Double { c.date.timeIntervalSince(m.date) / 86_400 }
+        func lnHRV(_ m: MorningCheck) -> Double { Foundation.log(m.hrv ?? 1) }
+        func mean(_ xs: [Double]) -> Double { xs.reduce(0, +) / Double(xs.count) }
+        func sd(_ xs: [Double]) -> Double {
+            let m = mean(xs)
+            return sqrt(xs.reduce(0) { $0 + ($1 - m) * ($1 - m) } / Double(xs.count - 1))
+        }
+        let week = [ln] + same.filter { age($0) < 7 }.map(lnHRV)
+        let normal = same.filter { age($0) >= 7 && age($0) < 60 }.map(lnHRV)
+        if normal.count >= 7, week.count >= 3 {
+            let m = mean(normal), s = sd(normal)
+            guard s > 0 else { return nil }
+            let d = mean(week) - m
+            return abs(d) < 0.5 * s ? 0 : d / s
+        }
+        let base = Array(same.prefix(14)).map(lnHRV)
+        guard base.count >= 3 else { return nil }
+        let s = sd(base)
+        guard s > 0 else { return nil }
+        return (ln - mean(base)) / s
     }
 }

@@ -54,6 +54,12 @@ enum BodyWeight {
         return slope / my
     }
 
+    /// The latest reading typed into LIFT: the one shared with FIGHT (Health and FIGHT's own
+    /// readings stay out, so nothing echoes back).
+    static func latestOwn(_ w: [WeighIn]) -> WeighIn? {
+        w.filter { $0.source == .manual }.max { $0.date < $1.date }
+    }
+
     /// True when it's been a week since the last reading.
     static func due(_ w: [WeighIn], now: Date = Date()) -> Bool {
         guard let last = w.map(\.date).max() else { return true }

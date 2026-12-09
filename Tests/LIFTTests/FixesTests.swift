@@ -112,12 +112,13 @@ final class FamilyLinkTests: XCTestCase {
                                       FamilySession(date: wed, minutes: 50, kind: .gym, rpe: 7, averageHR: nil, legs: false)])
     }
 
-    func testFightsSkipDaysHealthAlreadyHas() {
-        let health = [FightLoad(date: now.addingTimeInterval(-2 * 86_400), minutes: 90, averageHR: 150, rpe: 8,
-                                fromHealth: true, isSparring: true)]
+    func testFightsOwnSessionsWinOverHealth() {
+        let health = [FightLoad(date: now.addingTimeInterval(-2 * 86_400), minutes: 85, averageHR: 150, rpe: 8,
+                                fromHealth: true, isSparring: true),
+                      FightLoad(date: now.addingTimeInterval(-5 * 86_400), minutes: 45, averageHR: 140, rpe: 6,
+                                fromHealth: true, isSparring: false)]
         let f = FamilyLink.fights(fightEntry(), health: health, calendar: cal)
-        XCTAssertEqual(f.count, 1)
-        XCTAssertEqual(f.first?.minutes, 60)
+        XCTAssertEqual(f.map(\.minutes), [45, 90, 60], "FIGHT's copy replaces Health's; other days stay")
         XCTAssertEqual(FamilyLink.fights(fightEntry(), health: [], calendar: cal).filter(\.isSparring).count, 1)
         XCTAssertTrue(FamilyLink.fights(nil, health: []).isEmpty)
     }

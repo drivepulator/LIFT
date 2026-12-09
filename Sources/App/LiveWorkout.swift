@@ -290,8 +290,16 @@ final class LiveWorkout: ObservableObject {
         updateActivity()
     }
 
+    /// What the current exercise can be swapped for: its alternatives that aren't already in this session.
+    var swapOptions: [String] {
+        guard let c = current else { return [] }
+        let inSession = Set(items.map(\.planned.exerciseID))
+        return c.planned.alternatives.filter { !inSession.contains($0) }
+    }
+
     func swap(to exerciseID: String, profile: Profile, sessions: [WorkoutSession]) {
-        guard items.indices.contains(index), let ex = ExerciseLibrary.get(exerciseID) else { return }
+        guard items.indices.contains(index), let ex = ExerciseLibrary.get(exerciseID),
+              !items.contains(where: { $0.planned.exerciseID == exerciseID }) else { return }
         var item = items[index]
         let old = item.planned.exerciseID
         item.planned.alternatives = item.planned.alternatives.filter { $0 != exerciseID } + [old]

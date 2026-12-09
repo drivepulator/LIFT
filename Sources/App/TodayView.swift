@@ -49,7 +49,7 @@ struct TodayView: View {
             .sheet(item: $viewing) { ReviewView(session: $0) }
             .sheet(isPresented: $showWeek) { weekSheet }
             .confirmationDialog("Pick a session", isPresented: $showPicker, titleVisibility: .visible) {
-                ForEach(SessionType.rotation(gymDays: store.profile?.gymDays ?? 3) + [.zone2]) { t in
+                ForEach(SessionType.menu(gymDays: store.profile?.gymDays ?? 3)) { t in
                     Button(t.name) { start(t, .normal, false) }
                 }
             }

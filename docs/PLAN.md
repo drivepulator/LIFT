@@ -233,7 +233,7 @@ Each morning the coach looks at readiness, soreness and what's coming:
 ### Smart warnings
 
 - **Plateau** (3 weeks flat) → change rep range or swap a variation.
-- **Deload** every 4–8 weeks, or earlier when e1RMs drop and readiness stays low: one week at ~60 % volume.
+- **Deload** only when it is needed, not on a calendar: when two or more main lifts slip and readiness is down, or readiness stays low all week. One week at ~60 % volume.
 - **Overreaching:** acute:chronic load > 1.5 or monotony high → "Lighten the next 3 days."
 - **Fight camp mode** (from FIGHT's camp planner): gym volume tapers in the final 2–3 weeks, keeps strength with 2–3 heavy sets, no new soreness-causing exercises, and no gym in fight week.
 

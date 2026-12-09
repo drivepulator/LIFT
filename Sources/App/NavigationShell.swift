@@ -91,7 +91,7 @@ struct StartSheet: View {
 
     var body: some View {
         let advice = store.advice
-        let others = (SessionType.rotation(gymDays: store.profile?.gymDays ?? 3) + [.zone2]).filter { $0 != advice.session }
+        let others = SessionType.menu(gymDays: store.profile?.gymDays ?? 3).filter { $0 != advice.session }
         NavigationStack {
             ScrollView {
                 VStack(spacing: 12) {

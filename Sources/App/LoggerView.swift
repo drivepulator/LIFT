@@ -74,7 +74,7 @@ struct LoggerView: View {
         }
         .confirmationDialog("Swap exercise", isPresented: $showSwap, titleVisibility: .visible) {
             if let c = workout.current, let p = store.profile {
-                ForEach(c.planned.alternatives, id: \.self) { id in
+                ForEach(workout.swapOptions, id: \.self) { id in
                     if let ex = ExerciseLibrary.get(id) {
                         Button(ex.name) {
                             let old = c.planned.exerciseID
@@ -147,7 +147,7 @@ struct LoggerView: View {
                 Spacer()
                 Menu {
                     Button { showCue = true } label: { Label("How to do it", systemImage: "info.circle") }
-                    if !c.planned.alternatives.isEmpty {
+                    if !workout.swapOptions.isEmpty {
                         Button { showSwap = true } label: { Label("Swap exercise", systemImage: "arrow.triangle.2.circlepath") }
                     }
                     Button { workout.addSet() } label: { Label("Add a set", systemImage: "plus") }

@@ -44,6 +44,12 @@ enum SessionType: String, Codable, CaseIterable, Identifiable {
     /// Hard on the legs: kept away from sparring.
     var hasLegs: Bool { [.lower, .lowerB, .fullA, .fullB].contains(self) }
 
+    /// Optional sessions on top of the plan: they never count toward the week's gym days.
+    var isExtra: Bool { self == .arms || self == .zone2 }
+
+    /// Everything you can start: the plan's rotation, then the extras.
+    static func menu(gymDays: Int) -> [SessionType] { rotation(gymDays: gymDays) + [.arms, .zone2] }
+
     static func rotation(gymDays: Int) -> [SessionType] {
         switch gymDays {
         case ...2: return [.fullA, .fullB]
