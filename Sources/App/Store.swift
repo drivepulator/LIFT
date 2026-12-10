@@ -161,7 +161,8 @@ final class Store: ObservableObject {
     /// Reads FIGHT's entry, takes over its fight date and today's check if LIFT has none, then publishes ours.
     func syncFamily() {
         guard familyLinkActive else { return }
-        family = FamilyLinkIO.read()?.apps[FamilyLink.fight]
+        let file = FamilyLinkIO.read()
+        family = file?.apps[FamilyLink.fight]
         if let p = profile, let d = FamilyLink.newFightDate(family, profile: p) {
             var q = p; q.fightDate = d
             profile = q
@@ -172,9 +173,8 @@ final class Store: ObservableObject {
             checks.append(c)
             write(checks, "checks.json")
         }
-        if let f = family, let kg = f.bodyWeight, let date = f.bodyWeightDate {
-            addWeighIns([WeighIn(date: date, kg: kg, source: .fight)])
-        }
+        let shared = FamilyLink.weighIns(file)
+        if !shared.isEmpty { addWeighIns(shared) }
         publishFamily()
         publishWidget()
     }
@@ -186,6 +186,7 @@ final class Store: ObservableObject {
             e.bodyWeight = own.kg
             e.bodyWeightDate = own.date
         }
+        e.upcoming = FamilyLink.upcoming(plan: plan)
         FamilyLinkIO.write(e)
     }
 

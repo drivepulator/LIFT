@@ -12,11 +12,11 @@ LIFT is an on-device strength coach for kickboxers. It builds a gym week around 
 |---|---|
 | `Sources/LiftKit/` | Pure logic with no UI. All the maths and rules, unit-tested. Compiled into both the app and the test target. |
 | `Sources/App/` | SwiftUI screens, `Store`, `LiveWorkout`, HealthKit, Bluetooth, notifications, PDF. |
-| `Sources/App/Family/` | `FamilyUI.swift` and `HoldCountdown.swift`. **LIFT holds the originals**; copy them to FIGHT with `scripts/sync-family-ui.sh ../FIGHT` (`--check` compares). Never edit them in FIGHT. |
+| `Sources/App/Family/` | `FamilyUI.swift` and `HoldCountdown.swift`. **LIFT holds the originals**; copy them to FIGHT and FEAST with `scripts/sync-family-ui.sh ../FIGHT` and `scripts/sync-family-ui.sh ../feast` (`--check` compares). Never edit them there. |
 | `Sources/Shared/` | Code shared by the app and the widget: `TodaySnapshot` (widget file in the App Group) and `LiftActivity` (Live Activity attributes and lock-screen intents). |
 | `Sources/Widget/` | The home-screen Today widget and the Live Activity. |
 | `Config/` | Entitlements for the app and the widget (App Group `group.com.shon.family`, HealthKit). |
-| `Tests/LIFTTests/` | XCTest. `LiftKitTests` (core), `ScienceTests`, `FixesTests`, `PlanChangesTests`, `FeatureTests`, `AuditFixesTests`, `WorkoutTests` (stages, warm-up skips, set edits, strap matching, summary). |
+| `Tests/LIFTTests/` | XCTest. `LiftKitTests` (core), `ScienceTests`, `FixesTests`, `PlanChangesTests`, `FeatureTests`, `AuditFixesTests`, `WorkoutTests` (stages, warm-up skips, set edits, strap matching, summary), `FamilyPlanTests` (the planned week shared with FEAST, shared weigh-ins). |
 | `project.yml` | XcodeGen. Run `xcodegen` to make the Xcode project; the `.xcodeproj` isn't committed. |
 | `.github/workflows/build.yml` | macOS CI on every push: unit tests on a simulator, an unsigned Release build, ad-hoc codesign with entitlements, and an `LIFT-IPA` artifact. |
 
@@ -32,8 +32,8 @@ LIFT is an on-device strength coach for kickboxers. It builds a gym week around 
 | `Load.swift` | `Load.trimp`, `srpe`, `gymLoad`, `isHard`, `fightLoad`, `days`, `acuteChronic`, `monotony`, `fightLoads`; `Readiness.compute`, `Readiness.hrvSignal` | Gym load = average of TRIMP and sRPE (sRPE = RPE × min × 0.25). Default RPE = 6 + hard sets ÷ 6, capped at 9. **Hard gym session = effort 8+.** Fitness 42 d, fatigue 7 d. Readiness: see "Shared model" below. **Must stay identical to FIGHT's.** |
 | `Coach.swift` | `Coach.today`, `deloadSuggestion`, `review`, `weekly`, `hoursSinceHard` | The decision ladder is below. Deloads are reactive only. |
 | `Session.swift` | `SessionFit.fit` (time limit), `superset`, `canPair`; `Warmup.routine` | Order of cuts: superset first, then trim the last accessories, then drop them. Big lifts and jumps are never cut. |
-| `BodyWeight.swift` | `WeighIn` (source manual/health/fight), `BodyWeight.merge/current/weeklyRate/latestOwn`, `CutStatus`, `WeightCut.status` | Merge keeps one reading per source per day. Current weight = 7-day average; rate = 21-day straight-line fit. More than 1 %/week counts as too fast. |
-| `FamilyLink.swift` | `FamilyFile`, `FamilyEntry`, `FamilySession`, `FamilyLink.entry/fights/importedCheck/newFightDate` | The shared contract with FIGHT. **Keep it in step with FIGHT's `Sources/App/FamilyLink.swift`.** |
+| `BodyWeight.swift` | `WeighIn` (source manual/health/fight/feast), `BodyWeight.merge/current/weeklyRate/latestOwn`, `CutStatus`, `WeightCut.status` | Merge keeps one reading per source per day. Current weight = 7-day average; rate = 21-day straight-line fit. More than 1 %/week counts as too fast. |
+| `FamilyLink.swift` | `FamilyFile`, `FamilyEntry`, `FamilySession`, `FamilyPlannedSession`, `FamilyLink.entry/upcoming/fights/weighIns/importedCheck/newFightDate` | The shared contract with FIGHT and FEAST. **Keep it in step with FIGHT's `Sources/App/FamilyLink.swift` and FEAST's `Sources/FeastKit/FamilyLink.swift`.** |
 | `CoachReport.swift` | `CoachReport.build` | Data for the coach PDF; `CoachReportPDF` in App lays it out. |
 | `Backup.swift` | `Backup` (app "LIFT", version 1) | Profile, sessions, checks and weigh-ins. `decode` validates the file. |
 | `Units.swift` | `WeightUnit`, `Units.current` | Display only. lb users step through real lb plates. |
@@ -102,12 +102,13 @@ Verdicts: 75+ primed, 55–74 good, 35–54 easy, below 35 recover.
 
 ## Family link contract (`family.json` in App Group `group.com.shon.family`)
 
-- `FamilyFile { version, apps: [String: FamilyEntry] }`, with keys `"lift"` and `"fight"`. Each app rewrites **only its own entry** (`FamilyLink.merged`).
-- `FamilyEntry`: `updated`, `readiness`, `check` (today's morning check; HRV only when it's strap RMSSD), `fightDate`, `sessions` (last 28 days, each with `kind`, `rpe`, `averageHR`, `legs`, `load`, `hard`), `bodyWeight` + `bodyWeightDate` (the latest weigh-in **typed into that app**, never an imported one).
-- LIFT takes from FIGHT: fight sessions (preferred over Health for the same day), the fight date (if new and ahead), today's check if LIFT has none, and weigh-ins (merged as source `.fight`).
+- `FamilyFile { version, apps: [String: FamilyEntry] }`, with keys `"lift"`, `"fight"` and `"feast"`. Each app rewrites **only its own entry** (`FamilyLink.merged`).
+- `FamilyEntry`: `updated`, `readiness`, `check` (today's morning check; HRV only when it's strap RMSSD), `fightDate`, `sessions` (last 28 days, each with `kind`, `rpe`, `averageHR`, `legs`, `load`, `hard`), `bodyWeight` + `bodyWeightDate` (the latest weigh-in **typed into that app**, never an imported one), `upcoming` (optional; LIFT fills it with the next 7 days of its plan: kickboxing classes at their time, technique as moderate and hard/sparring as hard, and gym sessions at the planned time or 19:00, 60 min, moderate).
+- LIFT takes from FIGHT: fight sessions (preferred over Health for the same day), the fight date (if new and ahead), today's check if LIFT has none, and weigh-ins (merged as source `.fight`). From FEAST: weigh-ins (source `.feast`).
 - FIGHT takes from LIFT: gym loads (`GymLoad`, used in fitness/fatigue, readiness and the camp plan), today's check if FIGHT has none, and a weigh-in for a day FIGHT has none.
+- FEAST takes from both: logged sessions, LIFT's `upcoming`, weigh-ins and the fight date, to set each day's food targets. It writes only its weigh-in and fight date. No app owns the body weight.
 - Fallback without the App Group: Apple Health. LIFT saves strength workouts with metadata `LiftSession` and `LiftRPE`, and reads kickboxing/martial-arts workouts, body mass, sleep, resting HR and HRV (SDNN).
-- Adding a field: make it optional (old files still decode), add it to **both** repos' `FamilyLink.swift`, and add a test in both.
+- Adding a field: make it optional (old files still decode), add it to all three repos' `FamilyLink.swift` (FIGHT rewrites the file through its own struct, so a field it doesn't know is dropped), and add a test in each.
 
 ## Conventions
 

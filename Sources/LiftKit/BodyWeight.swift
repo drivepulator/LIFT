@@ -3,12 +3,13 @@ import Foundation
 /// One body-weight reading.
 struct WeighIn: Codable, Hashable, Identifiable {
     enum Source: String, Codable {
-        case manual, health, fight
+        case manual, health, fight, feast
         var label: String {
             switch self {
             case .manual: return "you"
             case .health: return "Apple Health"
             case .fight: return "FIGHT"
+            case .feast: return "FEAST"
             }
         }
     }

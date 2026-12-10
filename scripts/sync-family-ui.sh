@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Copies the shared family UI from LIFT (the original) into a FIGHT checkout.
+# Copies the shared family UI from LIFT (the original) into a FIGHT or FEAST checkout.
 # Usage: scripts/sync-family-ui.sh ../FIGHT        (add --check to only compare)
+#        scripts/sync-family-ui.sh ../feast
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-fight="${1:?path to the FIGHT checkout}"
+fight="${1:?path to the FIGHT or FEAST checkout}"
 mode="${2:-}"
 status=0
 for f in FamilyUI.swift HoldCountdown.swift; do

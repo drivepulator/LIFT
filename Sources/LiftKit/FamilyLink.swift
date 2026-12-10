@@ -1,8 +1,8 @@
 import Foundation
 
-/// The shared file the family apps (FIGHT, LIFT) read and write in their common App Group.
-/// Each app owns one entry and only ever rewrites its own. FIGHT has the same format in its
-/// FamilyLink.swift; keep the two in step. Apple Health stays the fallback
+/// The shared file the family apps (FIGHT, LIFT, FEAST) read and write in their common App Group.
+/// Each app owns one entry and only ever rewrites its own. FIGHT (Sources/App/FamilyLink.swift) and
+/// FEAST (Sources/FeastKit/FamilyLink.swift) have the same format; keep all three in step. Apple Health stays the fallback
 /// when the group isn't available (for example, a build signed without the App Group).
 struct FamilyFile: Codable, Hashable {
     var version = 1
@@ -22,6 +22,9 @@ struct FamilyEntry: Codable, Hashable {
     /// Apple Health or from the other app are never sent, so nothing echoes back and forth.
     var bodyWeight: Double?
     var bodyWeightDate: Date?
+    /// Sessions planned for the next 7 days (LIFT's plan, with the kickboxing schedule it knows).
+    /// FEAST reads it to fuel training before it happens.
+    var upcoming: [FamilyPlannedSession]?
 }
 
 struct FamilyCheck: Codable, Hashable {
@@ -48,11 +51,21 @@ struct FamilySession: Codable, Hashable {
     var hard: Bool?
 }
 
+/// A session that hasn't happened yet.
+struct FamilyPlannedSession: Codable, Hashable {
+    enum Intensity: String, Codable { case easy, moderate, hard }
+    var date: Date
+    var minutes: Double
+    var kind: FamilySession.Kind
+    var intensity: Intensity
+}
+
 enum FamilyLink {
     static let groupID = "group.com.shon.family"
     static let fileName = "family.json"
     static let lift = "lift"
     static let fight = "fight"
+    static let feast = "feast"
 
     /// LIFT's own entry: the last 28 days of gym sessions, today's check and readiness.
     static func entry(profile: Profile, sessions: [WorkoutSession], check: MorningCheck?,
@@ -68,6 +81,31 @@ enum FamilyLink {
                                         hrv: $0.hrvMethod == "rmssd" ? $0.hrv : nil) }
         return FamilyEntry(app: lift, updated: now, readiness: readiness, check: c,
                            fightDate: profile.fightDate, sessions: recent)
+    }
+
+    /// The week ahead from today, for FEAST: each planned gym session (at its planned time, evening
+    /// when the plan has none) and each kickboxing class. Technique counts as moderate, hard and
+    /// sparring as hard, the same split FEAST uses for logged sessions; gym as moderate (a typical
+    /// LIFT session is effort 6–7, under the hard line of 8). Zone 2 days are left out.
+    static func upcoming(plan: [DayPlan], minutes gymMinutes: Double = 60, now: Date = Date(),
+                         calendar: Calendar = .current) -> [FamilyPlannedSession] {
+        let today = calendar.startOfDay(for: now)
+        var out: [FamilyPlannedSession] = []
+        for offset in 0..<7 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today),
+                  let p = plan.first(where: { $0.weekday == Weekday.of(day, calendar: calendar) }) else { continue }
+            func at(_ t: TimeOfDay) -> Date? { calendar.date(bySettingHour: t.hour, minute: 0, second: 0, of: day) }
+            if let f = p.fight, let d = at(f.time) {
+                out.append(FamilyPlannedSession(date: d, minutes: Double(f.minutes),
+                                                kind: f.intensity == .sparring ? .sparring : .kickboxing,
+                                                intensity: f.intensity == .technique ? .moderate : .hard))
+            }
+            if p.gym != nil, let d = at(p.gymTime ?? .evening) {
+                out.append(FamilyPlannedSession(date: d, minutes: gymMinutes, kind: .gym,
+                                                intensity: .moderate))
+            }
+        }
+        return out.sorted { $0.date < $1.date }
     }
 
     /// Replaces our entry and keeps everyone else's.
@@ -102,6 +140,15 @@ enum FamilyLink {
         m.hrv = c.hrv
         m.hrvMethod = c.hrv == nil ? nil : "rmssd"
         return m
+    }
+
+    /// The latest weigh-ins typed into FIGHT or FEAST, to add to LIFT's list.
+    static func weighIns(_ file: FamilyFile?) -> [WeighIn] {
+        guard let file else { return [] }
+        return [(fight, WeighIn.Source.fight), (feast, WeighIn.Source.feast)].compactMap { key, source in
+            guard let e = file.apps[key], let kg = e.bodyWeight, let d = e.bodyWeightDate else { return nil }
+            return WeighIn(date: d, kg: kg, source: source)
+        }
     }
 
     /// A fight date FIGHT knows about that LIFT should taper for, if it's new and still ahead.

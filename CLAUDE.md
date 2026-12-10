@@ -20,9 +20,10 @@ Design rule: as simple as possible. One main action per screen, pre-fill everyth
 
 ## Before changing code
 
-Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). It is the map of how LIFT works: where everything lives, the decision rules, the data files, and the readiness/load model and family-link contract shared with FIGHT. Keep it true: when a change makes it wrong, update it in the same commit.
+Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). It is the map of how LIFT works: where everything lives, the decision rules, the data files, and the readiness/load model and family-link contract shared with FIGHT and FEAST. Keep it true: when a change makes it wrong, update it in the same commit.
 
-- Shared with FIGHT, and must change in both repos together: `Sources/LiftKit/FamilyLink.swift` (FIGHT: `Sources/App/FamilyLink.swift`), the readiness model in `Load.swift` (FIGHT: `CoachEngine.readinessScore` / `hrvSignal`), and the hard-session rule.
-- `Sources/App/Family/` is the original of the shared UI; copy it to FIGHT with `scripts/sync-family-ui.sh ../FIGHT`.
+- The family contract `Sources/LiftKit/FamilyLink.swift` must change in all three repos together (FIGHT: `Sources/App/FamilyLink.swift`, FEAST: `Sources/FeastKit/FamilyLink.swift`).
+- Shared with FIGHT, and must change in both repos together: the readiness model in `Load.swift` (FIGHT: `CoachEngine.readinessScore` / `hrvSignal`), and the hard-session rule.
+- `Sources/App/Family/` is the original of the shared UI; copy it to FIGHT and FEAST with `scripts/sync-family-ui.sh ../FIGHT` and `scripts/sync-family-ui.sh ../feast`.
 - There is no Xcode here: CI is the build. Push a branch, wait for "Build LIFT IPA" to pass, then fast-forward `main`.
 
