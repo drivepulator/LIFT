@@ -12,7 +12,16 @@ struct LiftWidgetBundle: WidgetBundle {
 
 private let accent = Color(red: 41 / 255.0, green: 121 / 255.0, blue: 255 / 255.0)
 
-/// Log sets from the Lock Screen without unlocking.
+private let warm = Color.orange
+
+private extension LiftActivityAttributes.ContentState {
+    var isLifting: Bool { stage == "lifting" }
+    /// Orange for anything that's warm-up, blue for working sets.
+    var tint: Color { (stage == "warmup" || isWarmupSet) ? warm : accent }
+}
+
+/// Log sets from the Lock Screen without unlocking. During the warm-up it only offers "I'm warm",
+/// and during the countdown nothing, so a set can't be logged before the app is ready for it.
 struct LiftLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LiftActivityAttributes.self) { context in
@@ -20,20 +29,29 @@ struct LiftLiveActivityWidget: Widget {
             VStack(spacing: 10) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(s.setLabel.uppercased()).font(.caption2.weight(.heavy)).foregroundStyle(accent)
+                        Text(s.setLabel.uppercased()).font(.caption2.weight(.heavy)).foregroundStyle(s.tint)
                         Text(s.exercise).font(.headline).lineLimit(1)
-                        Text(s.target).font(.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
+                        Text(s.target)
+                            .font(s.stage == "warmup" ? Font.subheadline.weight(.semibold)
+                                  : Font.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
+                            .lineLimit(1)
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
-                        if s.isResting && s.restEnd > Date() {
+                        if s.stage == "countdown", let end = s.countdownEnd, end > Date() {
+                            Text("STARTING").font(.caption2.weight(.heavy)).foregroundStyle(.secondary)
+                            Text(timerInterval: Date()...end, countsDown: true)
+                                .font(.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 90, alignment: .trailing)
+                        } else if s.isResting && s.restEnd > Date() {
                             Text("REST").font(.caption2.weight(.heavy)).foregroundStyle(.secondary)
                             Text(timerInterval: Date()...s.restEnd, countsDown: true)
                                 .font(.system(size: 26, weight: .heavy, design: .rounded).monospacedDigit())
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 90, alignment: .trailing)
-                        } else {
-                            Text(timerInterval: context.attributes.start...Date.distantFuture, countsDown: false)
+                        } else if let clock = s.clockStart {
+                            Text(timerInterval: clock...Date.distantFuture, countsDown: false)
                                 .font(.headline.monospacedDigit())
                                 .multilineTextAlignment(.trailing)
                                 .frame(width: 90, alignment: .trailing)
@@ -53,8 +71,9 @@ struct LiftLiveActivityWidget: Widget {
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading) {
+                        Text(s.setLabel.uppercased()).font(.caption2.weight(.heavy)).foregroundStyle(s.tint)
                         Text(s.exercise).font(.headline).lineLimit(1)
-                        Text(s.target).font(.title3.weight(.heavy).monospacedDigit())
+                        if s.isLifting { Text(s.target).font(.title3.weight(.heavy).monospacedDigit()) }
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -70,29 +89,46 @@ struct LiftLiveActivityWidget: Widget {
                     if !s.finished { actionButton(s) }
                 }
             } compactLeading: {
-                Image(systemName: "dumbbell.fill").foregroundStyle(accent)
+                Image(systemName: s.isLifting && !s.isWarmupSet ? "dumbbell.fill" : "flame.fill").foregroundStyle(s.tint)
             } compactTrailing: {
                 if s.isResting && s.restEnd > Date() {
                     Text(timerInterval: Date()...s.restEnd, countsDown: true)
                         .font(.caption.weight(.bold).monospacedDigit())
                         .frame(width: 44)
-                } else {
+                } else if s.isLifting {
                     Text(s.target).font(.caption2.weight(.bold)).lineLimit(1).frame(maxWidth: 70)
+                } else {
+                    Text("Warm-up").font(.caption2.weight(.bold)).foregroundStyle(warm)
                 }
             } minimal: {
-                Image(systemName: "dumbbell.fill").foregroundStyle(accent)
+                Image(systemName: s.isLifting && !s.isWarmupSet ? "dumbbell.fill" : "flame.fill").foregroundStyle(s.tint)
             }
         }
     }
 
-    /// Always "Done set": logging works mid-rest too, and the widget can't re-render when rest runs out.
+    /// Lifting: always "Done set" (it works mid-rest too, and the widget can't re-render when rest runs out).
+    /// Warm-up: "I'm warm". Countdown: nothing to press.
+    @ViewBuilder
     private func actionButton(_ s: LiftActivityAttributes.ContentState) -> some View {
-        Button(intent: LiftSetIntent(action: "done")) {
-            Label("Done set", systemImage: "checkmark")
-                .font(.subheadline.weight(.bold))
-                .frame(maxWidth: .infinity)
+        switch s.stage {
+        case "warmup":
+            Button(intent: LiftSetIntent(action: "warm")) {
+                Label("I'm warm", systemImage: "flame.fill")
+                    .font(.subheadline.weight(.bold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(warm)
+        case "lifting":
+            Button(intent: LiftSetIntent(action: "done")) {
+                Label(s.isWarmupSet ? "Done warm-up set" : "Done set", systemImage: "checkmark")
+                    .font(.subheadline.weight(.bold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(s.tint)
+        default:
+            EmptyView()
         }
-        .buttonStyle(.borderedProminent)
-        .tint(accent)
     }
 }

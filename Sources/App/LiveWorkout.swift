@@ -3,24 +3,6 @@ import ActivityKit
 import UserNotifications
 import SwiftUI
 
-/// One exercise in a live session.
-struct WorkoutItem: Codable, Identifiable, Hashable {
-    var planned: PlannedExercise
-    var warmups: [SetTarget]
-    var target: SetTarget
-    var done: [LoggedSet] = []
-    var effortAsked = false
-    /// Weight for the next set after an easy or tough one (autoregulation). nil = as last set.
-    var nextWeight: Double?
-    var id: String { planned.exerciseID }
-
-    var exercise: Exercise { ExerciseLibrary.get(planned.exerciseID) ?? ExerciseLibrary.all[0] }
-    var warmupsDone: Int { done.filter(\.isWarmup).count }
-    var workDone: Int { done.filter { !$0.isWarmup }.count }
-    var isComplete: Bool { workDone >= planned.sets }
-    var inWarmup: Bool { warmupsDone < warmups.count }
-}
-
 /// Everything needed to resume a session after a crash.
 struct WorkoutDraft: Codable {
     var id: UUID
@@ -32,15 +14,19 @@ struct WorkoutDraft: Codable {
     var hr: [HRSample]
 }
 
+/// A live session. It runs in three stages: the general warm-up, a short countdown, then lifting.
+/// Sets can only be logged while lifting, from the app or the Lock Screen.
 @MainActor
 final class LiveWorkout: ObservableObject {
     let id: UUID
-    let start: Date
+    /// When lifting began (the workout clock). Before that, when the workout was opened.
+    private(set) var start: Date
     let type: SessionType
     let mode: SessionMode
 
     @Published var items: [WorkoutItem]
     @Published var index: Int = 0
+    @Published private(set) var stage: WorkoutStage
     /// The values the Done button will log. Pre-filled; the user nudges them only if needed.
     @Published var weight: Double = 0
     @Published var reps: Int = 0
@@ -49,10 +35,11 @@ final class LiveWorkout: ObservableObject {
     /// Set after the last set of an exercise: ask Easy / Good / Max once.
     @Published var effortPrompt: Int?
     @Published private(set) var now = Date()
-    /// The general warm-up shown before the first set (nil when done, skipped or not needed).
-    @Published var warmup: [String]?
+    /// The general warm-up steps (shown while `stage == .warmup`).
+    let warmupSteps: [String]
     /// Why the weight just changed between sets, e.g. "Easy: up 2.5 kg".
     @Published private(set) var adjustNote: String?
+    private(set) var countdownEnd: Date?
     private let units: WeightUnit
 
     private(set) var hr: [HRSample] = []
@@ -65,6 +52,9 @@ final class LiveWorkout: ObservableObject {
     private weak var monitor: HeartRateMonitor?
     private weak var store: Store?
     private var activity: Activity<LiftActivityAttributes>?
+    private var lastCountdownTick: Int?
+
+    static let countdownSeconds = 3
 
     init(type: SessionType, mode: SessionMode, light: Bool, profile: Profile, sessions: [WorkoutSession]) {
         id = UUID()
@@ -84,8 +74,9 @@ final class LiveWorkout: ObservableObject {
             }
             return WorkoutItem(planned: p, warmups: warm, target: t)
         }
-        let routine = Warmup.routine(for: type, light: light)
-        warmup = routine.isEmpty ? nil : routine
+        warmupSteps = Warmup.routine(for: type, light: light)
+        stage = warmupSteps.isEmpty ? .countdown : .warmup
+        if stage == .countdown { countdownEnd = Date().addingTimeInterval(TimeInterval(Self.countdownSeconds)) }
         prefill()
     }
 
@@ -98,6 +89,8 @@ final class LiveWorkout: ObservableObject {
         items = draft.items
         index = min(draft.index, max(0, draft.items.count - 1))
         hr = draft.hr
+        warmupSteps = []
+        stage = .lifting
         prefill()
     }
 
@@ -105,12 +98,13 @@ final class LiveWorkout: ObservableObject {
         self.monitor = monitor
         self.store = store
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         LiftActivityActions.handler = { [weak self] action in
             switch action {
             case "done": self?.doneSet()
+            case "warm": self?.finishWarmup(skipAll: false)
             case "skipRest": self?.skipRest()
             default: break
             }
@@ -118,6 +112,8 @@ final class LiveWorkout: ObservableObject {
         if !Demo.isActive {
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         }
+        // A strap paired before (or a watch already connected to the phone) is picked up by itself.
+        if !monitor.isConnected { monitor.autoConnect() }
         startActivity()
     }
 
@@ -127,12 +123,22 @@ final class LiveWorkout: ObservableObject {
     var isResting: Bool { restEnd.map { $0 > now } ?? false }
     var restRemaining: Int { max(0, Int((restEnd ?? now).timeIntervalSince(now).rounded(.up))) }
     var allDone: Bool { items.allSatisfy(\.isComplete) }
-    var elapsed: TimeInterval { now.timeIntervalSince(start) }
+    /// The workout clock: zero until the first set can be logged.
+    var elapsed: TimeInterval { stage == .lifting ? now.timeIntervalSince(start) : 0 }
     var bpm: Int? { monitor?.liveBPM }
+    var countdownLeft: Int? {
+        guard stage == .countdown, let end = countdownEnd else { return nil }
+        return max(1, Int(end.timeIntervalSince(now).rounded(.up)))
+    }
+
+    /// Working sets done and planned across the whole session.
+    var workProgress: (done: Int, total: Int) {
+        (items.map { min($0.workDone, $0.planned.sets) }.reduce(0, +), items.map(\.planned.sets).reduce(0, +))
+    }
 
     var setLabel: String {
         guard let c = current else { return "" }
-        if c.inWarmup { return "Warm-up \(c.warmupsDone + 1) of \(c.warmups.count)" }
+        if c.inWarmup { return "Warm-up set \(c.warmupsDone + 1) of \(c.warmups.count)" }
         return "Set \(min(c.workDone + 1, c.planned.sets)) of \(c.planned.sets)"
     }
 
@@ -164,11 +170,22 @@ final class LiveWorkout: ObservableObject {
             let t = item.target
             return item.exercise.usesWeight ? "Next: \(item.exercise.name), \(t.weight.wtu) × \(t.reps)" : "Next: \(item.exercise.name)"
         }
-        if c.inWarmup || c.workDone + 1 < c.planned.sets { return nil }
+        if c.inWarmup {
+            return c.warmupsDone + 1 < c.warmups.count ? nil
+                : (c.exercise.usesWeight ? "Next: working sets, \((c.nextWeight ?? c.target.weight).wtu) × \(c.target.reps)" : "Next: working sets")
+        }
+        if c.workDone + 1 < c.planned.sets { return nil }
         guard let n = items.indices.first(where: { $0 > index && !items[$0].isComplete }) else { return nil }
         let item = items[n]
         let t = item.warmups.first ?? item.target
         return item.exercise.usesWeight ? "Next: \(item.exercise.name), \(t.weight.wtu) × \(t.reps)" : "Next: \(item.exercise.name)"
+    }
+
+    /// What can stand in for the current exercise: its alternatives that aren't already in this session.
+    var swapOptions: [String] {
+        guard let c = current else { return [] }
+        let inSession = Set(items.map(\.planned.exerciseID))
+        return c.planned.alternatives.filter { !inSession.contains($0) }
     }
 
     private func prefill() {
@@ -184,14 +201,53 @@ final class LiveWorkout: ObservableObject {
                 if last.weight != c.target.weight { reps = last.reps }
             }
         } else {
-            weight = c.target.weight; reps = c.target.reps
+            weight = c.nextWeight ?? c.target.weight; reps = c.target.reps
         }
+    }
+
+    // MARK: Stages
+
+    /// Done with the general warm-up. `skipAll` (the Skip button) also drops the warm-up sets,
+    /// so the first set is a working set. "I'm warm" keeps them: they ramp up to the first heavy lift.
+    func finishWarmup(skipAll: Bool) {
+        guard stage == .warmup else { return }
+        if skipAll { WorkoutRules.skipWarmupSets(&items) }
+        stage = .countdown
+        countdownEnd = Date().addingTimeInterval(TimeInterval(Self.countdownSeconds))
+        lastCountdownTick = nil
+        prefill()
+        Feedback.play(.selection)
+        saveDraft()
+        updateActivity()
+    }
+
+    /// The countdown ran out or "Start now": the clock starts and sets can be logged.
+    func beginLifting() {
+        guard stage != .lifting else { return }
+        stage = .lifting
+        countdownEnd = nil
+        start = Date()
+        now = start
+        hr = []
+        Feedback.play(.go)
+        saveDraft()
+        updateActivity()
+    }
+
+    /// Drops the current exercise's remaining warm-up sets.
+    func skipWarmupSets() {
+        guard items.indices.contains(index), items[index].inWarmup else { return }
+        WorkoutRules.skipWarmupSets(&items[index])
+        prefill()
+        Feedback.play(.selection)
+        saveDraft()
+        updateActivity()
     }
 
     // MARK: Actions
 
     func doneSet() {
-        guard var c = current, !c.isComplete else { return }
+        guard stage.canLog, var c = current, !c.isComplete else { return }
         let warm = c.inWarmup
         var set = LoggedSet(exerciseID: c.planned.exerciseID, weight: c.exercise.usesWeight ? weight : 0,
                             reps: reps, isWarmup: warm)
@@ -199,14 +255,19 @@ final class LiveWorkout: ObservableObject {
         adjustNote = nil
         if !warm { c.nextWeight = nil }
         // Reps well over or under target: change the weight for the next set now, not next week.
+        var adjusted = false
         if !warm, c.workDone + 1 < c.planned.sets,
            let w = Progression.nextWeight(after: set, target: c.target, exercise: c.exercise, units: units) {
             adjustNote = (w > set.weight ? "That was easy: next set " : "Tough set: next set ") + w.wtu
             c.nextWeight = w
+            adjusted = true
         }
         c.done.append(set)
         items[index] = c
-        Haptics.tap()
+        Feedback.play(warm ? .warmupSetDone : (c.isComplete ? .exerciseDone : .setDone))
+        if adjusted {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Feedback.play(.weightAdjusted) }
+        }
 
         // Supersets: after the first half go straight to the partner; rest after the pair.
         let here = index
@@ -241,6 +302,7 @@ final class LiveWorkout: ObservableObject {
         }
         items[itemIndex].effortAsked = true
         effortPrompt = nil
+        Feedback.play(.selection)
         saveDraft()
     }
 
@@ -249,14 +311,10 @@ final class LiveWorkout: ObservableObject {
         effortPrompt = nil
     }
 
-    func finishWarmup() {
-        warmup = nil
-        Haptics.tap()
-    }
-
     func skipRest() {
         restEnd = nil
         cancelRestNotification()
+        Feedback.play(.selection)
         updateActivity()
     }
 
@@ -264,21 +322,21 @@ final class LiveWorkout: ObservableObject {
         guard items.indices.contains(i) else { return }
         index = i
         prefill()
+        Feedback.play(.selection)
         updateActivity()
     }
 
     func addSet() {
-        guard items.indices.contains(index) else { return }
-        items[index].planned.sets += 1
-        prefill()
-        saveDraft()
+        addSetTo(index)
     }
 
     func addSetTo(_ i: Int) {
         guard items.indices.contains(i) else { return }
         items[i].planned.sets += 1
-        select(i)
+        if i == index { prefill() }
+        Feedback.play(.selection)
         saveDraft()
+        updateActivity()
     }
 
     func skipExercise() {
@@ -286,15 +344,27 @@ final class LiveWorkout: ObservableObject {
         items[index].planned.sets = items[index].workDone
         items[index].warmups = Array(items[index].warmups.prefix(items[index].warmupsDone))
         advance()
+        Feedback.play(.selection)
         saveDraft()
         updateActivity()
     }
 
-    /// What the current exercise can be swapped for: its alternatives that aren't already in this session.
-    var swapOptions: [String] {
-        guard let c = current else { return [] }
-        let inSession = Set(items.map(\.planned.exerciseID))
-        return c.planned.alternatives.filter { !inSession.contains($0) }
+    /// Fixes a set logged with the wrong numbers.
+    func editSet(item i: Int, setID: UUID, weight: Double, reps: Int) {
+        guard items.indices.contains(i) else { return }
+        WorkoutRules.edit(&items[i], setID: setID, weight: weight, reps: reps)
+        Feedback.play(.saved)
+        saveDraft()
+    }
+
+    /// Removes a logged set (logged by mistake). It's planned again.
+    func deleteSet(item i: Int, setID: UUID) {
+        guard items.indices.contains(i) else { return }
+        WorkoutRules.delete(&items[i], setID: setID)
+        if i == index { prefill() }
+        Feedback.play(.deleted)
+        saveDraft()
+        updateActivity()
     }
 
     func swap(to exerciseID: String, profile: Profile, sessions: [WorkoutSession]) {
@@ -310,6 +380,7 @@ final class LiveWorkout: ObservableObject {
         item.nextWeight = nil
         items[index] = item
         prefill()
+        Feedback.play(.selection)
         saveDraft()
         updateActivity()
     }
@@ -334,8 +405,31 @@ final class LiveWorkout: ObservableObject {
         scheduleRestNotification(at: restEnd!)
     }
 
+    private var lastSecond = -1
+
     private func tick() {
         now = Date()
+
+        if stage == .countdown, let end = countdownEnd {
+            let left = Int(end.timeIntervalSince(now).rounded(.up))
+            if left <= 0 {
+                // Screenshot of the countdown: hold it.
+                if Demo.isActive && Demo.anchor == "ready" { return }
+                beginLifting()
+            } else if left != lastCountdownTick {
+                lastCountdownTick = left
+                Feedback.play(.countdownTick)
+                updateActivity()
+            }
+            return
+        }
+        guard stage == .lifting else { return }
+
+        // Once a second from here on.
+        let secs = Int(now.timeIntervalSince(start))
+        guard secs != lastSecond else { return }
+        lastSecond = secs
+
         if let b = bpm { hr.append(HRSample(t: now.timeIntervalSince(start), bpm: b)) }
 
         if let started = restStartedAt, now.timeIntervalSince(started) >= 60, let b = bpm {
@@ -353,15 +447,15 @@ final class LiveWorkout: ObservableObject {
         if let end = restEnd {
             if end <= now {
                 restEnd = nil
-                Haptics.success()
+                Feedback.play(.restOver)
                 updateActivity()
             } else if !restReadyByHR, let base = preSetHR, let b = bpm, b <= base + 8,
                       let began = restBegan, now.timeIntervalSince(began) >= restHRCueAfter {
                 restReadyByHR = true
+                Feedback.play(.hrRecovered)
             }
         }
         if !isResting { preSetHR = bpm }
-        let secs = Int(now.timeIntervalSince(start))
         if secs % 30 == 0 { saveDraft() }
         if secs % 10 == 0 && bpm != nil { updateActivity() }
     }
@@ -385,9 +479,12 @@ final class LiveWorkout: ObservableObject {
         endActivity()
         LiftActivityActions.handler = nil
         store?.clearDraft()
+        Feedback.play(.deleted)
     }
 
+    /// Only a session that has reached the lifting stage is worth recovering after a crash.
     private func saveDraft() {
+        guard stage == .lifting else { return }
         store?.saveDraft(WorkoutDraft(id: id, start: start, type: type, mode: mode, items: items, index: index, hr: hr))
     }
 
@@ -413,9 +510,18 @@ final class LiveWorkout: ObservableObject {
         let c = current
         let target: String
         if let c, c.exercise.usesWeight { target = "\(weight.wtu) × \(reps)" } else { target = "\(reps) \(unitLabel)" }
-        return LiftActivityAttributes.ContentState(
-            exercise: c?.exercise.name ?? "Done", setLabel: allDone ? "All sets done" : setLabel, target: target,
-            isResting: isResting, restEnd: restEnd ?? Date(), bpm: bpm ?? 0, finished: allDone)
+        switch stage {
+        case .warmup:
+            return .init(exercise: "Warm-up", setLabel: "About 5 min", target: "First up: \(c?.exercise.name ?? type.name)",
+                         isResting: false, restEnd: Date(), bpm: bpm ?? 0, stage: stage.rawValue)
+        case .countdown:
+            return .init(exercise: c?.exercise.name ?? type.name, setLabel: "Get ready", target: target,
+                         isResting: false, restEnd: Date(), bpm: bpm ?? 0, stage: stage.rawValue, countdownEnd: countdownEnd)
+        case .lifting:
+            return .init(exercise: c?.exercise.name ?? "Done", setLabel: allDone ? "All sets done" : setLabel, target: target,
+                         isResting: isResting, restEnd: restEnd ?? Date(), bpm: bpm ?? 0, finished: allDone,
+                         stage: stage.rawValue, clockStart: start, isWarmupSet: c?.inWarmup ?? false)
+        }
     }
 
     private func startActivity() {

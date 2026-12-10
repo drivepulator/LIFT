@@ -5,6 +5,7 @@ struct YouView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var health: HealthKitManager
     @EnvironmentObject private var monitor: HeartRateMonitor
+    @AppStorage(Feedback.soundsKey) private var sounds = true
     @State private var editing = false
     @State private var showStrap = false
     @Environment(\.dismiss) private var dismiss
@@ -76,6 +77,14 @@ struct YouView: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
+                        Toggle(isOn: $sounds) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sounds")
+                                Text("Short tones when a set is logged, rest ends or a sensor connects. They play over your music and on silent. Haptics stay on.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .onChange(of: sounds) { _, on in if on { Feedback.play(.setDone) } }
                     } header: { Text("Training").id("training") }
 
                     Section("Fight") {

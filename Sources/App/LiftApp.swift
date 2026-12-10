@@ -38,6 +38,8 @@ struct RootView: View {
     @StateObject private var nav = AppNav()
     @State private var live: LiveWorkout?
     @State private var finished: WorkoutSession?
+    /// The session that was just logged, so its summary can celebrate.
+    @State private var justSaved: UUID?
 
     var body: some View {
         Group {
@@ -69,7 +71,7 @@ struct RootView: View {
             }
         }
         .sheet(item: $finished) { s in
-            ReviewView(session: s)
+            ReviewView(session: s, fresh: s.id == justSaved)
         }
         .task {
             if Demo.isActive { runDemo(); return }
@@ -122,8 +124,9 @@ struct RootView: View {
     private func finishSession(_ s: WorkoutSession) {
         guard !s.sets.isEmpty else { return }
         store.add(s)
+        justSaved = s.id
         finished = s
-        Haptics.success()
+        Feedback.play(.workoutSaved)
         Task {
             if await health.save(s) {
                 var saved = s

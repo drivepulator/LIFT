@@ -129,6 +129,13 @@ enum Demo {
             while w.items.indices.contains(i) && !w.items[i].isComplete { w.doneSet() }
         }
         switch anchor {
+        case "warmup": return
+        case "ready": w.finishWarmup(skipAll: false); return
+        default: break
+        }
+        w.finishWarmup(skipAll: false)
+        w.beginLifting()
+        switch anchor {
         case "rest":
             while w.current?.inWarmup == true { w.doneSet() }
             w.doneSet()

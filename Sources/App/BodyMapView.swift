@@ -29,7 +29,7 @@ struct BodyMapView: View {
                             .offset(x: dx + r.rect.minX * s, y: r.rect.minY * s)
                             .onTapGesture {
                                 guard let m = r.muscle else { return }
-                                Haptics.tap()
+                                Feedback.play(.selection)
                                 selected = m
                             }
                     }

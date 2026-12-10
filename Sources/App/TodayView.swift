@@ -90,7 +90,7 @@ struct TodayView: View {
             Button("Save weight") {
                 store.logWeight(value)
                 weighInKg = nil
-                Haptics.success()
+                Feedback.play(.saved)
             }
             .buttonStyle(SecondaryButtonStyle())
         }
@@ -289,7 +289,7 @@ struct MorningCheckView: View {
                         Text("How sore are you?").font(.subheadline).foregroundStyle(.secondary)
                         HStack(spacing: 8) {
                             ForEach(1...5, id: \.self) { n in
-                                Button { check.soreness = n; Haptics.tap() } label: {
+                                Button { check.soreness = n; Feedback.play(.selection) } label: {
                                     VStack(spacing: 2) {
                                         Text("\(n)").font(.title3.weight(.bold))
                                         Text(n == 1 ? "Fresh" : (n == 5 ? "Wrecked" : " ")).font(.caption2)
@@ -332,7 +332,7 @@ struct MorningCheckView: View {
                             let c = check
                             Task { await health.saveMorning(restingHR: c.restingHR, at: c.date) }
                         }
-                        Haptics.success()
+                        Feedback.play(.saved)
                         dismiss()
                     }
                     .bold()
@@ -370,7 +370,7 @@ struct MorningCheckView: View {
             if let v = HRV.rmssd(Array(monitor.rr.suffix(n))) { check.hrv = v; check.hrvMethod = "rmssd" }
             if !hrs.isEmpty { check.restingHR = hrs.sorted()[hrs.count / 4] }
             measuredHere = true
-            Haptics.success()
+            Feedback.play(.saved)
         }
     }
 }
@@ -410,28 +410,64 @@ struct StrapView: View {
                     }
                 } else {
                     Section {
-                        Button(monitor.state == .scanning ? "Searching…" : "Search for straps") { monitor.scan() }
-                            .disabled(monitor.state == .scanning)
-                        ForEach(monitor.found) { d in
-                            Button {
-                                monitor.connect(d)
-                            } label: {
-                                HStack {
-                                    Text(d.name)
-                                    Spacer()
-                                    if monitor.state == .connecting { ProgressView() }
-                                }
-                            }
+                        HStack {
+                            Text(monitor.state == .scanning ? "Looking for sensors…" : "Not connected")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if monitor.state == .scanning || monitor.state == .connecting { ProgressView() }
                         }
+                        if monitor.state != .scanning {
+                            Button("Search again") { monitor.scan() }
+                        }
+                        if let p = monitor.problem {
+                            Label(p, systemImage: "exclamationmark.triangle.fill")
+                                .font(.subheadline).foregroundStyle(.orange)
+                        }
+                    }
+                    let likely = monitor.found.filter(\.isLikely)
+                    let other = monitor.found.filter { !$0.isLikely }
+                    if !likely.isEmpty {
+                        Section("Heart-rate sensors") {
+                            ForEach(likely) { d in deviceRow(d) }
+                        }
+                    }
+                    if !other.isEmpty {
+                        Section {
+                            DisclosureGroup("Other devices (\(other.count))") {
+                                ForEach(other) { d in deviceRow(d) }
+                            }
+                        } footer: {
+                            Text("If your sensor shows a different name, it may be in here.")
+                        }
+                    }
+                    Section {
+                        Label("Garmin watch: on the watch, open heart rate and turn on Broadcast Heart Rate (or Broadcast During Activity), then come back here.",
+                              systemImage: "applewatch.radiowaves.left.and.right")
+                            .font(.subheadline)
                     } footer: {
-                        Text("Wet the strap, put it on, then search. Works with Polar, Garmin, Wahoo, Coospo and watches broadcasting heart rate. Same strap as FIGHT.")
+                        Text("Straps: wet the strap and put it on. Works with Polar, Garmin, Wahoo, Coospo and watches broadcasting heart rate. Same sensor as FIGHT. LIFT connects by itself when it finds the one you used before.")
                     }
                 }
             }
             .navigationTitle("Heart-rate strap")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear { if !Demo.isActive { monitor.start() } }
+            .onAppear { if !Demo.isActive { monitor.autoConnect() } }
+        }
+    }
+
+    private func deviceRow(_ d: HeartRateMonitor.Device) -> some View {
+        Button { monitor.connect(d) } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(d.name).foregroundStyle(.primary)
+                    Text(d.alreadyConnected ? "Connected to this phone" : d.advertisesHR ? "Sends heart rate" : "Possible sensor")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "wifi", variableValue: min(1, max(0, Double(d.rssi + 100) / 50)))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }

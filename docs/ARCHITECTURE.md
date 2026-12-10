@@ -16,7 +16,7 @@ LIFT is an on-device strength coach for kickboxers. It builds a gym week around 
 | `Sources/Shared/` | Code shared by the app and the widget: `TodaySnapshot` (widget file in the App Group) and `LiftActivity` (Live Activity attributes and lock-screen intents). |
 | `Sources/Widget/` | The home-screen Today widget and the Live Activity. |
 | `Config/` | Entitlements for the app and the widget (App Group `group.com.shon.family`, HealthKit). |
-| `Tests/LIFTTests/` | XCTest. `LiftKitTests` (core), `ScienceTests`, `FixesTests`, `PlanChangesTests`, `FeatureTests`, `AuditFixesTests`. |
+| `Tests/LIFTTests/` | XCTest. `LiftKitTests` (core), `ScienceTests`, `FixesTests`, `PlanChangesTests`, `FeatureTests`, `AuditFixesTests`, `WorkoutTests` (stages, warm-up skips, set edits, strap matching, summary). |
 | `project.yml` | XcodeGen. Run `xcodegen` to make the Xcode project; the `.xcodeproj` isn't committed. |
 | `.github/workflows/build.yml` | macOS CI on every push: unit tests on a simulator, an unsigned Release build, ad-hoc codesign with entitlements, and an `LIFT-IPA` artifact. |
 
@@ -37,6 +37,9 @@ LIFT is an on-device strength coach for kickboxers. It builds a gym week around 
 | `CoachReport.swift` | `CoachReport.build` | Data for the coach PDF; `CoachReportPDF` in App lays it out. |
 | `Backup.swift` | `Backup` (app "LIFT", version 1) | Profile, sessions, checks and weigh-ins. `decode` validates the file. |
 | `Units.swift` | `WeightUnit`, `Units.current` | Display only. lb users step through real lb plates. |
+| `Workout.swift` | `WorkoutItem`, `WorkoutStage`, `WorkoutRules` | A live session's stages: `warmup` → `countdown` → `lifting`; **sets can only be logged while lifting** (`canLog`), from the app or the Lock Screen. "Skip" on the warm-up page drops every warm-up set; "I'm warm" keeps them. `WorkoutRules` also edits and deletes logged sets (a deleted set is planned again and the effort question comes back) and lists what's left (`remaining`). |
+| `Sensors.swift` | `StrapCandidate`, `StrapMatch` | Heart-rate device discovery, same approach as FIGHT. Likely sensors (advertise 0x180D, already connected to the phone, or a sensor-like name such as Garmin watch models) come first. `autoPick` connects without asking only to the device paired before (by id, or by name), or, with nothing paired, to the one HR device connected to the phone or the only one advertising HR. |
+| `Summary.swift` | `SessionSummary.build` | The after-workout summary: per exercise its working sets, warm-up count, best e1RM vs the best before (new best = +0.5 %), last time's sets and next time's target (`Progression.target` with this session included); totals and tonnage vs the last session of the same type. |
 
 ## How today's session is chosen (`Coach.today`)
 
@@ -50,11 +53,25 @@ LIFT is an on-device strength coach for kickboxers. It builds a gym week around 
 
 ## A workout from start to finish (`App/LiveWorkout.swift`, `LoggerView.swift`)
 
-1. `LiveWorkout.init`: `Templates.build` → `SessionFit.fit` → `Progression.target` for each item, plus a warm-up ramp on the first heavy compound and the general warm-up list.
-2. `doneSet`: logs the pre-filled weight × reps, sets `nextWeight` (autoregulation), handles the superset partner (no rest after the first half), and starts rest.
-3. Every 1 s `tick`: records the strap's heart rate, takes recovery HR 60 s into rest, saves a crash-safe draft every 30 s (`draft.json`), and updates the Live Activity.
-4. `finish` → a `WorkoutSession` → `Store.add` → `ReviewView` (`Coach.review`), then Health save, family publish and widget publish.
-5. Swaps only offer `swapOptions` (alternatives not already in the session) and are remembered in `Profile.swaps`.
+1. `LiveWorkout.init`: `Templates.build` → `SessionFit.fit` → `Progression.target` for each item, plus a warm-up ramp on the first heavy compound and the general warm-up list. It starts in the `warmup` stage (or `countdown` if there's no warm-up list). A draft restored after a crash starts in `lifting`.
+2. `finishWarmup(skipAll:)` → a 3 s `countdown` → `beginLifting()`, which starts the clock (`start` is reset, so the warm-up isn't counted) and the heart-rate trace. "Start now" calls `beginLifting()` directly.
+3. `doneSet` (guarded by `stage.canLog`): logs the pre-filled weight × reps, sets `nextWeight` (autoregulation), handles the superset partner (no rest after the first half), and starts rest. `skipWarmupSets()` drops the current exercise's remaining ramp; `editSet` / `deleteSet` fix mistakes from the exercise sheet.
+4. `tick` every 0.25 s: countdown ticks; while lifting, once a second it records heart rate, takes recovery HR 60 s into rest, saves a crash-safe draft every 30 s (`draft.json`, lifting stage only) and updates the Live Activity.
+5. `finish` → a `WorkoutSession` → `Store.add` → `ReviewView` (`Coach.review` + `SessionSummary`, share image via `ImageRenderer`), then Health save, family publish and widget publish.
+6. Swaps only offer `swapOptions` (alternatives not already in the session) and are remembered in `Profile.swaps`.
+7. The Live Activity (`Shared/LiftActivity.swift`, `Widget/LiftLiveActivityWidget.swift`) follows the stage: warm-up shows "I'm warm" (intent action `warm`), the countdown shows no button, lifting shows "Done set" (`done`; "Done warm-up set" in orange during the ramp). The clock reads `clockStart`, which is nil until lifting.
+8. The logger always shows where you are: a stage pill (WARM-UP SETS · DON'T COUNT / WORKING SETS / REST), "Exercise X of Y", working-set progress, an orange banner and an orange button during warm-up sets, and set dots per exercise. Tapping an exercise opens `ExerciseSheet`: logged sets (tap to fix, swipe to delete), what's left, last time, go to / add a set / swap.
+
+## Feedback (`App/Feedback.swift`)
+
+- `Feedback.play(event)` is the one way to confirm anything: a haptic, plus a short synthesised tone (AVAudioEngine, no audio files). Events: set done, warm-up set done, exercise done, weight adjusted, HR recovered, rest over, countdown tick, go, workout saved, celebrate (new best or level), saved, selection, deleted, connected, disconnected, warning.
+- The audio session is `.playback` + `.mixWithOthers`: tones play over music and with the phone on silent. Off switch: You › Sounds (`lift.sounds`, default on); haptics stay on. Silent in screenshot mode.
+- LIFT only. The shared `Haptics` in `Family/FamilyUI.swift` stays for the shared UI.
+
+## Heart-rate sensors (`App/HeartRateMonitor.swift`)
+
+- `autoConnect()` runs when a workout starts and when the strap screen opens: reconnect the saved device, else scan everything (no service filter, 30 s) plus `retrieveConnectedPeripherals` for watches already connected, and connect when `StrapMatch.autoPick` finds a safe choice.
+- Connected only counts once the Heart Rate service is found. A device without it is dropped with a tip (Garmin: turn on Broadcast Heart Rate). The saved id and name are `lift.hr.device` / `lift.hr.name`. Drops reconnect by themselves, with a disconnected/connected sound.
 
 ## Store and data (`App/Store.swift`)
 

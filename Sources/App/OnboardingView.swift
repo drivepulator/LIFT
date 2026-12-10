@@ -89,7 +89,7 @@ struct OnboardingView: View {
         p.maxHR = Profile.estimatedMaxHR(age: p.age)
         if editing == nil { p.createdAt = Date() }
         store.saveProfile(p)
-        Haptics.success()
+        Feedback.play(.saved)
         onDone?()
     }
 
@@ -186,7 +186,7 @@ struct OnboardingView: View {
                         if on { p.fightSessions.removeAll { $0.weekday == d } }
                         else { p.fightSessions.append(FightSession(weekday: d, time: .evening, intensity: .hard)) }
                         p.fightSessions.sort { Weekday.position($0.weekday) < Weekday.position($1.weekday) }
-                        Haptics.tap()
+                        Feedback.play(.selection)
                     } label: {
                         Text(Weekday.short(d))
                             .font(.subheadline.weight(.bold))

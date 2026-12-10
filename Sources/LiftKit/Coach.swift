@@ -15,6 +15,8 @@ struct SessionReview: Hashable {
     var headline: String
     var lines: [String]
     var levelUps: [String]
+    /// The new-best lines (also in `lines`), so a screen that shows bests per exercise can leave them out.
+    var prs: [String] = []
 }
 
 struct WeeklyReview: Hashable {
@@ -236,7 +238,7 @@ enum Coach {
         else if prs.count >= 2 { headline = "New bests on \(prs.count) lifts." }
         else if prs.count == 1 { headline = "New best. Good session." }
         else { headline = "Session logged. Every rep counts." }
-        return SessionReview(headline: headline, lines: lines, levelUps: levelUps)
+        return SessionReview(headline: headline, lines: lines, levelUps: levelUps, prs: prs)
     }
 
     /// Average heart-rate drop in the first minute of rest.
