@@ -8,8 +8,8 @@ final class WorkoutTests: XCTestCase {
                     target: SetTarget(weight: 60, reps: 8))
     }
 
-    private func logged(_ id: String = "bench", _ w: Double, _ r: Int, warm: Bool = false) -> LoggedSet {
-        LoggedSet(exerciseID: id, weight: w, reps: r, isWarmup: warm)
+    private func logged(_ w: Double, _ r: Int, warm: Bool = false) -> LoggedSet {
+        LoggedSet(exerciseID: "bench", weight: w, reps: r, isWarmup: warm)
     }
 
     // MARK: Stages
@@ -130,7 +130,7 @@ final class WorkoutTests: XCTestCase {
         let bench = s.lines[0]
         XCTAssertEqual(bench.sets.count, 3, "warm-up sets aren't working sets")
         XCTAssertEqual(bench.warmupSets, 1)
-        XCTAssertEqual(bench.lastTime.map(\.reps), [8, 8, 7])
+        XCTAssertEqual(bench.lastTime.map { $0.reps }, [8, 8, 7])
         XCTAssertTrue(bench.isPR)
         XCTAssertEqual(s.prCount, 1)
         // Top of the 6–10 range on every set: more weight next time.
